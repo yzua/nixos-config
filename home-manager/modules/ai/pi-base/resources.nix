@@ -13,6 +13,7 @@ let
     "codex-lb-session.ts"
     "upstream-retry.ts"
     "our-free-model.ts"
+    "freepi-provider.ts"
     "opencode-cli"
     "prompt-snippets"
     "web-fetch"

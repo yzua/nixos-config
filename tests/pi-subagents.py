@@ -549,7 +549,8 @@ class PiRegressions(unittest.TestCase):
     def test_parent_provider_families_apply_to_inheritance_overrides_steering_and_resume(self):
         results = self.probes("provider-families")
         self.assertEqual(results["panesBeforeValid"], "0")
-        self.assertEqual(len(results["rejected"]), 17)
+        # freepi joins the matrix as its own single-provider family.
+        self.assertEqual(len(results["rejected"]), 26)
         for label, error in results["rejected"].items():
             self.assertNotEqual(error, "UNEXPECTED_LAUNCH", label)
             self.assertIn("provider", error.lower(), (label, error))
@@ -562,6 +563,8 @@ class PiRegressions(unittest.TestCase):
                 self.assertIn("our-free-model.ts", inherited["command"])
             if parent["provider"] == "opencode-cli":
                 self.assertIn("opencode-cli/index.ts", inherited["command"])
+            if parent["provider"] == "freepi":
+                self.assertIn("freepi-provider.ts", inherited["command"])
         self.assertEqual(
             results["picked"],
             [

@@ -170,6 +170,15 @@ export class ChildLaunch {
         throw new Error("The free-model provider extension is missing; refusing a fallback model.");
       if (!policy?.extensions.includes(provider)) parts.push("-e", shellEscape(provider));
     }
+    if ((loadout.toolAllowlist || policy) && loadout.model?.startsWith("freepi/")) {
+      // freepi models are registered by the third-party freepi plugin
+      // extension, which restricted children do not load; shim the provider
+      // onto the plugin's loopback server from this bundle.
+      const provider = join(this.subagentsDir, "../../../freepi-provider.ts");
+      if (!existsSync(provider))
+        throw new Error("The freepi provider extension is missing; refusing a fallback model.");
+      if (!policy?.extensions.includes(provider)) parts.push("-e", shellEscape(provider));
+    }
     if (loadout.identity && (!policy || loadout.systemPromptMode === "replace")) {
       const flag =
         loadout.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt";

@@ -88,6 +88,7 @@ export default function (pi: ExtensionAPI) {
               { provider: "zai", id: "glm-fixture" },
               { provider: "opencode-cli", id: "opencode/free-fixture" },
               { provider: "kilo-free", id: "kilo-auto/free" },
+              { provider: "freepi", id: "deepseek-fixture" },
             ];
             const parent = {
               ...context,
