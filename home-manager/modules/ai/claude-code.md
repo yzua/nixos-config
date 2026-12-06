@@ -1,0 +1,58 @@
+# Claude Code
+
+## First session
+
+1. Review `just home-preview`, then apply with `just home-switch`.
+2. In a repository you trust, run `claude`. Follow Claude's sign-in prompt with
+   the account you want to use. This setup does not import Pi or Codex logins,
+   provider endpoints, or model defaults.
+3. Run `/memory` to check loaded instructions and `/skills` to browse the skills
+   you already have. Try `/karpathy-guidelines` for a coding task.
+
+Use `claude --permission-mode plan` for a read-first session. The starter
+settings show a clear-context option at plan approval; choose it only when the
+plan captures everything the implementation will need. Use `claude -c` to pick
+up the latest conversation in the current project, or `claude -r` to pick one.
+See the [CLI reference][cli] and [plan approval guide][plan].
+
+## What Nix owns
+
+- Both Home Manager profiles use the existing [`llm-agents.nix` package][package].
+  Its wrapper disables the CLI's background self-updater. Update through the
+  existing flake pin and Home Manager, not `claude update`.
+- `~/.claude/CLAUDE.md` uses the same [working preferences](agent-instructions.md)
+  as Codex. The pinned Claude Code supports native `AGENTS.md` discovery when no
+  project `CLAUDE.md` or `CLAUDE.local.md` takes precedence. If a project uses
+  both, use an `@AGENTS.md` import or choose **Project instructions** in `/config`.
+  See Anthropic's [instruction discovery rules][memory].
+- [Shared skills](skills.md) remain installer-owned. Claude Code reads the
+  existing symlinked skill directories in `~/.claude/skills`; there is no second
+  skill bundle to maintain. See [skill locations][skills].
+- Home Manager seeds `~/.claude/settings.json` only if absent. Changes from
+  `/config` remain writable and survive activation. The managed status line
+  shows the model, context usage, and 5-hour and 7-day usage when reported by
+  Claude. It formats Claude's local JSON input without calling an API. If you
+  already have user settings, you can opt in by adding the following field to
+  them, without replacing the rest of the file. See [settings precedence][settings]
+  and the [status-line input reference][statusline].
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "\"$HOME/.claude/statusline\""
+  }
+}
+```
+
+Authentication, session history, model selection, permissions and local
+preferences remain with Claude. The setup adds no permission grants, MCP
+servers, or plugins. No Pi or Codex settings change.
+
+[package]: https://github.com/numtide/llm-agents.nix/blob/08b7e31f36a9e1edbbe03075e53bf384193cb41d/packages/claude-code/package.nix
+[cli]: https://code.claude.com/docs/en/cli-reference
+[plan]: https://code.claude.com/docs/en/permission-modes#review-and-approve-a-plan
+[memory]: https://code.claude.com/docs/en/memory#agents-md
+[skills]: https://code.claude.com/docs/en/skills#choose-where-skills-load
+[settings]: https://code.claude.com/docs/en/settings#settings-precedence
+[statusline]: https://code.claude.com/docs/en/statusline#available-data

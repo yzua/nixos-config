@@ -153,6 +153,9 @@ only in a disposable local Nix store, never on the workstation store.
 [Agent Reach](docs/agent-reach.md) adds a pinned CLI for public and browser-backed
 platform searches, with explicit login handling for X and Reddit.
 
+[Claude Code](home-manager/modules/ai/claude-code.md) is available on both profiles,
+with shared working instructions and skills, plus a model and usage status line.
+
 ## Pi profiles
 
 `pi` remains an alias for `pi-coding` (and `p` still adds project approval).

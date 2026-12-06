@@ -38,6 +38,7 @@ in
 {
   imports = [
     ./agent-reach.nix
+    ./claude-code.nix
     ./herdr.nix
     ./our-free-model.nix
     ./pi-coding
