@@ -18,10 +18,10 @@ buildNpmPackage (finalAttrs: {
   npmDepsHash = "sha256-sfjHFzJKVDSCm2J2qp1IqxWa9bJSFMSaFMKGqjSN7/E=";
   npmFlags = [ "--ignore-scripts" ];
   dontNpmBuild = true;
-  nativeBuildInputs = [ jq ];
+  # The patch also runs in fetchNpmDeps, which has its own build inputs.
   # The prebuilt npm tarball carries monorepo-only workspace dev dependencies.
   postPatch = ''
-    jq 'del(.devDependencies, .scripts)' package.json > package.json.tmp
+    ${lib.getExe jq} 'del(.devDependencies, .scripts)' package.json > package.json.tmp
     mv package.json.tmp package.json
   '';
   # Upgrades are managed by Nix rather than the CLI's global npm updater.

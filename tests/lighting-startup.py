@@ -8,7 +8,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -174,6 +174,56 @@ class RAMTests(unittest.TestCase):
         ):
             with self.assertRaises(RuntimeError):
                 ram.verify_controllers(output, 4, Path("/dev/i2c-7"))
+
+    def test_openrgb_1_1_requests_detailed_ram_listing_before_applying(self):
+        with tempfile.TemporaryDirectory() as temp:
+            settings = Path(temp) / "settings.json"
+            settings.write_text('{"moduleCount": 4}')
+            node = MagicMock(spec=Path, name="fake_adapter")
+            node.name = "i2c-7"
+            node.__str__.return_value = "/dev/i2c-7"
+            node.is_char_device.return_value = True
+            node.stat.return_value.st_rdev = ram.os.makedev(89, 7)
+            read_text = Path.read_text
+            calls = []
+
+            def read(path, *args, **kwargs):
+                if path == Path("/sys/class/i2c-dev/i2c-7/dev"):
+                    return "89:7"
+                return read_text(path, *args, **kwargs)
+
+            def run(command, **_):
+                if command[0] == "modprobe":
+                    return types.SimpleNamespace(returncode=0)
+                args = command[command.index("--noautoconnect") + 1 :]
+                stdout = ""
+                if "--dev-bind" not in command:
+                    config = Path(command[command.index("--config") + 1]) / "OpenRGB.json"
+                    if not config.exists():
+                        config.write_text('{"Detectors": {"detectors": {"ENE SMBus DRAM": true}}}')
+                else:
+                    calls.append(args)
+                    if args == ["--list-devices"]:
+                        stdout = "".join(f"{i}: ENE DRAM\n" for i in range(4))
+                    elif args == ["--list-detailed"]:
+                        stdout = self.listing()
+                return types.SimpleNamespace(returncode=0, stdout=stdout)
+
+            with (
+                patch.object(
+                    ram.sys, "argv", ["ram", str(settings), "openrgb", "bwrap", "modprobe"]
+                ),
+                patch.dict(ram.os.environ, {"RUNTIME_DIRECTORY": temp}),
+                patch.object(ram, "adapter_node", return_value=node),
+                patch.object(ram, "cleanup_module"),
+                patch.object(ram.signal, "signal"),
+                patch.object(Path, "read_text", read),
+                patch.object(ram.subprocess, "run", side_effect=run),
+            ):
+                ram.main()
+            self.assertEqual(
+                calls, [["--list-detailed"], ["--mode", "Static", "--color", "FFFFFF"]]
+            )
 
     def test_sandbox_has_no_devices_during_seeding(self):
         command = ram.sandbox("bwrap", Path("/run/example"))

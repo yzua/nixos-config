@@ -1,13 +1,13 @@
 # Pin the rooted-emulator lab's SDK, static tools, device CLI and Frida artifacts.
 { pkgs, androidLab }:
 let
-  emulatorVersion = "36.5.11";
+  emulatorVersion = "37.3.9";
   abi = "x86_64";
   sdk =
     (pkgs.androidenv.composeAndroidPackages {
       cmdLineToolsVersion = "20.0";
       toolsVersion = null;
-      platformToolsVersion = "37.0.0";
+      platformToolsVersion = "37.0.3";
       buildToolsVersions = [ "35.0.0" ];
       includeEmulator = true;
       inherit emulatorVersion;
@@ -23,13 +23,13 @@ let
   fridaVersion = pkgs.python3Packages.frida-python.version;
   # This artifact was checked against the official release's SHA-256 digest.
   fridaServer =
-    assert fridaVersion == "17.5.1" && androidLab.abi == abi;
+    assert fridaVersion == "17.26.2" && androidLab.abi == abi;
     pkgs.stdenvNoCC.mkDerivation {
       pname = "pi-re-frida-server-android-x86_64";
       version = fridaVersion;
       src = pkgs.fetchurl {
-        url = "https://github.com/frida/frida/releases/download/17.5.1/frida-server-17.5.1-android-x86_64.xz";
-        hash = "sha256-Gaia11w0Gr/7CJufaOLMDDQLItIFA/Wg+cFzf1gDRN8=";
+        url = "https://github.com/frida/frida/releases/download/${fridaVersion}/frida-server-${fridaVersion}-android-x86_64.xz";
+        hash = "sha256-HwPhvTgAYY9ua0qXi4Sn0JOive/UJyLrPyfkw7v9ITk=";
       };
       nativeBuildInputs = [ pkgs.xz ];
       dontUnpack = true;
@@ -94,7 +94,8 @@ let
       '';
   python = pkgs.python3.withPackages (p: [
     p.frida-python
-    p.mitmproxy
+    # Match the Nixpkgs mitmproxy CLI's aioquic compatibility override.
+    (p.mitmproxy.override { aioquic = p.aioquic_1_2; })
   ]);
   packages = [
     pkgs.jdk

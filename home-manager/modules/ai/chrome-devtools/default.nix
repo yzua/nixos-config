@@ -13,7 +13,7 @@ let
       inherit (finalAttrs) pname version src;
       inherit (pkgs) pnpm;
       fetcherVersion = 4;
-      hash = "sha256-33rQfUkqXese21PTu58W6jmKbA957RQuTg6uxYHVopU=";
+      hash = "sha256-8QVwmFC06YFrtuK27DUTrgQgtNZRWQWEbvrepWcPdnE=";
     };
 
     nativeBuildInputs = [

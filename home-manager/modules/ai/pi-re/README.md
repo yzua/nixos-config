@@ -365,7 +365,7 @@ batch/replay, emulator shutdown or caller transport overrides. First snapshot ma
 install the pinned bundled helper on this approved lab; record its changes. IME
 activation is separate; `--no-test-ime` avoids it during basic qualification.
 
-Frida core/server are matched at 17.5.1. `run` is attach-only, has a 30-second
+Frida core/server are matched at the version pinned in `packages/android-re-toolchain/default.nix`. `run` is attach-only, has a 30-second
 probe-subprocess timeout, and demonstrates native messages/RPC by default.
 Root/server checks occur beforehand; this is not an aggregate command deadline. `--script` accepts task
 JavaScript; it does not implicitly provide Java or retain later-action hooks.

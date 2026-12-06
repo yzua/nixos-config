@@ -36,13 +36,14 @@ python3Packages.buildPythonApplication rec {
   '';
 
   makeWrapperArgs = [
-    "--prefix PATH : ${
-      lib.makeBinPath [
-        opencli
-        google-chrome
-        nodejs
-      ]
-    }"
+    "--prefix"
+    "PATH"
+    ":"
+    (lib.makeBinPath [
+      opencli
+      google-chrome
+      nodejs
+    ])
   ];
 
   # Use Nixpkgs' maintained yt-dlp rather than upstream's exact release pin.

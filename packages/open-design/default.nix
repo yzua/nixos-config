@@ -64,7 +64,7 @@ stdenv.mkDerivation (finalAttrs: {
     postPatch = patchPackageManager;
     pnpmWorkspaces = workspaces;
     fetcherVersion = 4;
-    hash = "sha256-FI8EZPrko2C0V9Bak+CyAmrflZrmt3lF0usA5GK/cck=";
+    hash = "sha256-ZdaS34GoYfD2xi+Xu0rVGBwpFXfdCJLQiRX/uvglB9Y=";
   };
   pnpmWorkspaces = workspaces;
 

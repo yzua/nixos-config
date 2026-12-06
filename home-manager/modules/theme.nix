@@ -13,7 +13,7 @@
     enable = true;
     # Keep targets tied to apps this profile actually uses.
     autoEnable = false;
-    base16Scheme = "${pkgs.base16-schemes}/share/themes/gruvbox-dark-soft.yaml";
+    base16Scheme = "${config.stylix.inputs.tinted-schemes}/base16/gruvbox-dark-soft.yaml";
     polarity = "dark";
 
     fonts = {
@@ -137,6 +137,7 @@
 
   # Use the same crisp pointer in Niri, GTK apps, and the GNOME fallback.
   home.pointerCursor = {
+    enable = true;
     package = pkgs.phinger-cursors;
     name = "phinger-cursors-light";
     size = 32;

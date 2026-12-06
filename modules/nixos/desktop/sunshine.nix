@@ -68,9 +68,9 @@ in
 
   # Preserve the desktop's existing Avahi discovery without enabling publishing.
   # Moonlight pairs by address, so Sunshine does not need service announcements.
-  services.avahi.publish = {
-    enable = lib.mkForce false;
-    userServices = lib.mkForce false;
+  services.avahi.settings.publish = {
+    disable-publishing = true;
+    disable-user-service-publishing = true;
   };
 
   systemd.user.services.sunshine = {

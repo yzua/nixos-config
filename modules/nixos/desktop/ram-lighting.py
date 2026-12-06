@@ -172,7 +172,8 @@ def main():
             current = json.loads(config_path.read_text())["Detectors"]["detectors"]
             if current != registry["Detectors"]["detectors"]:
                 raise RuntimeError("Detector registry changed after restricting it")
-            scan = run(node, "--list-devices")
+            # OpenRGB 1.1's --list-devices reports names only.
+            scan = run(node, "--list-detailed")
             verify_controllers(scan, settings["moduleCount"], node)
             # RAM discovery itself remaps ENE controller addresses. No SPD
             # detectors are enabled; no persistent SaveMode operation is used.

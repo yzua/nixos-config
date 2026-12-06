@@ -41,7 +41,8 @@ host = evaluate(
       };
       wrapper = builtins.hasAttr "sunshine" c.security.wrappers;
       uinput = c.hardware.uinput.enable;
-      publishing = c.services.avahi.publish.enable;
+      publishing = with c.services.avahi.settings.publish;
+        !disable-publishing || !disable-user-service-publishing;
       service = c.systemd.user.services.sunshine;
     }""",
 )
@@ -112,7 +113,8 @@ if host is not None:
         # Nix 2.34+ wraps the derivation map in a versioned object.
         derivations = derivations.get("derivations", derivations)
         assert len(derivations) == 1
-        script = next(iter(derivations.values()))["env"]["text"]
+        derivation = next(iter(derivations.values()))
+        script = (derivation.get("structuredAttrs") or derivation["env"])["text"]
         lines = [line for line in script.splitlines() if line and not line.startswith("#!")]
         assert len(lines) == 1
         argv = shlex.split(lines[0])
