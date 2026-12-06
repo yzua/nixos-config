@@ -40,6 +40,13 @@ in
   programs.zsh = {
     enable = true;
     shellAliases = aliases;
+    # Keep user-installed commands available without duplicating the PATH entry.
+    profileExtra = ''
+      case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *) export PATH="$HOME/.local/bin:$PATH" ;;
+      esac
+    '';
     autosuggestion = {
       enable = true;
       highlight = "fg=${colors.base03}";
@@ -159,6 +166,8 @@ in
     enable = true;
     enableBashIntegration = true;
     enableZshIntegration = true;
+    # Atuin owns Ctrl-R; keep fzf's other shell widgets.
+    historyWidget.command = "";
   };
 
   programs.zoxide = {
