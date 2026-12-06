@@ -1,4 +1,4 @@
-# Open NetBird's Quick Actions window from the desktop launcher.
+# Open the NetBird VPN client from the desktop launcher.
 
 { pkgs, ... }:
 
@@ -7,7 +7,8 @@
     name = "NetBird";
     comment = "Manage the NetBird VPN connection";
     # The user manager can retain its old groups across a desktop logout.
-    exec = ''/run/wrappers/bin/sg netbird -c "/run/current-system/sw/bin/netbird-ui --quick-actions=true"'';
+    # Use the same WebKit renderer setting as the NixOS launcher.
+    exec = ''/run/wrappers/bin/sg netbird -c "WEBKIT_DISABLE_DMABUF_RENDERER=1 /run/current-system/sw/bin/netbird-ui"'';
     icon = "${pkgs.netbird-ui}/share/icons/hicolor/256x256/apps/netbird.png";
     categories = [ "Network" ];
     terminal = false;
