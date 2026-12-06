@@ -26,7 +26,8 @@ pkgs.buildNpmPackage {
     cp ${./extensions/codex-lb-session.ts} "$resources/codex-lb-session.ts"
     cp ${./extensions/upstream-retry.ts} "$resources/upstream-retry.ts"
     cp ${./extensions/our-free-model.ts} "$resources/our-free-model.ts"
-    cp ${./extensions/freepi-provider.ts} "$resources/freepi-provider.ts"
+    substitute ${./extensions/freepi-provider.ts} "$resources/freepi-provider.ts" \
+      --replace-fail 'const NODE = "node";' 'const NODE = "${pkgs.lib.getExe pkgs.nodejs_24}";'
     cp -r ${opencodeBridge} "$resources/opencode-cli"
     cp -r ${./extensions/prompt-snippets}/. "$resources/prompt-snippets/"
     cp -r ${./extensions/interactive-subagents} "$resources/interactive-subagents"

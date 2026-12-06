@@ -30,6 +30,9 @@ const MAX_TOKENS = 8_192;
 const ENABLED = new Set(["deepseek-v4.1-flash", "glm-5.3-flash"]);
 const PREFERRED_PORT = Number(process.env.FREPI_PLUGIN_PORT || 8473);
 const PORT_ATTEMPTS = 20;
+// Pi can be a compiled executable, not an interpreter for serve.mjs.
+// The managed bundle replaces this PATH fallback with its pinned Node runtime.
+const NODE = "node";
 const PLUGIN_DIR =
   process.env.FREPI_PLUGIN_DIR ||
   join(homedir(), ".pi", "agent", "git", "github.com", "dumbzombies", "freepi-plugin");
@@ -60,11 +63,20 @@ async function ensureServer(): Promise<number> {
         "start a pi session with the freepi plugin or set FREPI_PLUGIN_DIR.",
     );
   }
-  spawn(process.execPath, [serve], { detached: true, stdio: "ignore" }).unref();
+  const server = spawn(NODE, [serve], { detached: true, stdio: "ignore" });
+  let startupFailure: string | undefined;
+  server.once("error", (error) => {
+    startupFailure = `could not launch Node: ${error.message}`;
+  });
+  server.once("exit", (code, signal) => {
+    startupFailure = `standalone server exited (${signal ?? `exit code ${code}`})`;
+  });
+  server.unref();
   for (let waited = 0; waited < 5_000; waited += 250) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     const port = await healthyServer();
     if (port !== null) return port;
+    if (startupFailure) throw new Error(`freepi: ${startupFailure}`);
   }
   throw new Error("freepi: the plugin loopback server did not come up on 127.0.0.1");
 }
