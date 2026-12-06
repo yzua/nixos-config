@@ -9,6 +9,9 @@
 
 let
   gpuOpenRGB = import ./openrgb-gpu-experiment.nix { inherit pkgs; };
+  # Retain the helpers in the generation, independent of the flake source snapshot.
+  gpuLighting = pkgs.writeText "gpu-lighting.py" (builtins.readFile ./gpu-lighting.py);
+  ramLighting = pkgs.writeText "ram-lighting.py" (builtins.readFile ./ram-lighting.py);
 in
 {
   services.ratbagd.enable = true;
@@ -40,16 +43,16 @@ in
       ProtectControlGroups = true;
       ExecStart = lib.escapeShellArgs [
         "${pkgs.python3}/bin/python3"
-        (toString ./gpu-lighting.py)
+        "${gpuLighting}"
         (toString (pkgs.writeText "gpu-lighting.json" (builtins.toJSON setup.peripherals.gpu)))
         (lib.getExe gpuOpenRGB)
         "${pkgs.bubblewrap}/bin/bwrap"
         "${pkgs.kmod}/bin/modprobe"
-        (toString ./ram-lighting.py)
+        "${ramLighting}"
       ];
       ExecStopPost = lib.escapeShellArgs [
         "${pkgs.python3}/bin/python3"
-        (toString ./ram-lighting.py)
+        "${ramLighting}"
         "--cleanup"
         "${pkgs.kmod}/bin/modprobe"
       ];
@@ -84,7 +87,7 @@ in
       # host adapter and load i2c-dev. OpenRGB itself gets only one device node.
       ExecStart = lib.escapeShellArgs [
         "${pkgs.python3}/bin/python3"
-        (toString ./ram-lighting.py)
+        "${ramLighting}"
         (toString (pkgs.writeText "ram-lighting.json" (builtins.toJSON setup.peripherals.ram)))
         (lib.getExe pkgs.openrgb)
         "${pkgs.bubblewrap}/bin/bwrap"
@@ -93,7 +96,7 @@ in
       # Also runs after failure/timeouts; never force-unload another bus user.
       ExecStopPost = lib.escapeShellArgs [
         "${pkgs.python3}/bin/python3"
-        (toString ./ram-lighting.py)
+        "${ramLighting}"
         "--cleanup"
         "${pkgs.kmod}/bin/modprobe"
       ];

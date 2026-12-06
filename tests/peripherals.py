@@ -3,6 +3,7 @@
 
 import json
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,7 @@ systems = evaluate(
       enabled = c.services.ratbagd.enable;
       openrgbServer = c.services.hardware.openrgb.enable;
       kernelModules = c.boot.kernelModules;
+      generation = if c.systemd.services ? ram-lighting then c.system.build.toplevel.outPath else null;
       gpu = if c.systemd.services ? gpu-lighting then {
         inherit (c.systemd.services.gpu-lighting) wantedBy wants after;
         inherit (c.systemd.services.gpu-lighting.serviceConfig) Type ExecStart ExecStopPost;
@@ -55,6 +57,29 @@ for name, config in systems.items():
     assert config["ram"]["NoNewPrivileges"] and config["ram"]["ProtectSystem"] == "strict"
     assert "ram-lighting.py" in config["ram"]["ExecStart"]
     assert "--cleanup" in config["ram"]["ExecStopPost"]
+    generation = Path(config["generation"])
+    assert generation.is_dir(), (
+        f"Build the {name} system with just preview before running this test"
+    )
+    closure = set(
+        subprocess.check_output(
+            ["nix-store", "--query", "--requisites", generation], text=True
+        ).splitlines()
+    )
+    for unit, action, helper_count in (
+        ("gpu", "ExecStart", 2),
+        ("gpu", "ExecStopPost", 1),
+        ("ram", "ExecStart", 1),
+        ("ram", "ExecStopPost", 1),
+    ):
+        args = shlex.split(config[unit][action])
+        scripts = [arg for arg in args if arg.endswith("-lighting.py")]
+        assert len(scripts) == helper_count, (unit, action, scripts)
+        for script in scripts:
+            store_path = "/" + "/".join(Path(script).parts[1:4])
+            assert store_path in closure and Path(script).is_file(), (
+                f"{unit} {action} helper not retained by the system: {script}"
+            )
     path = Path(config["permissions"][0]) / "lib/udev/rules.d/70-desktop-peripherals.rules"
     assert path.exists(), "Build just preview before running this test"
     rules = [
