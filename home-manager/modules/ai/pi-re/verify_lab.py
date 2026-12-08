@@ -16,8 +16,9 @@ import time
 import uuid
 from pathlib import Path
 
-from android import LabError, read_json, safe_path, write_json
+from errors import LabError
 from lab import Lab
+from private_fs import private_directory, read_private_json, safe_path, write_private_json
 from runtime import device
 
 PACKAGE = "org.pi.re.fixture"
@@ -95,8 +96,7 @@ def verify(config, state_dir):
     from mitmproxy import io
 
     original = Lab(config, state_dir)
-    root = safe_path(state_dir / "qualification")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root = private_directory(state_dir / "qualification")
     nonce = uuid.uuid4().hex
     proof = "ok:" + nonce
     job = root / ("lab-" + nonce)
@@ -233,7 +233,9 @@ def verify(config, state_dir):
             known.chmod(0o600)
             phase = "owned fixture install"
             code, install_output = android.adb(["install", str(apk)], 90)
-            write_json(job / "install.json", {"exitCode": code, "output": install_output[:16384]})
+            write_private_json(
+                job / "install.json", {"exitCode": code, "output": install_output[:16384]}
+            )
             if code:
                 raise LabError(
                     f"Owned HTTPS fixture installation failed; diagnostics: {job / 'install.json'}"
@@ -311,7 +313,7 @@ def verify(config, state_dir):
                 "UI": "Counter: 1",
                 "bridge": "bundled-frida-tools",
             }
-            write_json(job / "java-events.json", captured)
+            write_private_json(job / "java-events.json", captured)
             session.detach()
             session = None
             phase = "default HTTPS/traffic"
@@ -362,7 +364,7 @@ def verify(config, state_dir):
             # Verify the exact previous value, even if a caller's original proxy
             # coincidentally used this same endpoint.
             phase = "proxy restoration"
-            expected_proxy = read_json(lab.proxy_record)["previous"]
+            expected_proxy = read_private_json(lab.proxy_record)["previous"]
             if expected_proxy in ("", ":0"):
                 expected_proxy = "null"
             # Proxy restoration is checked while this known owned guest still runs.
@@ -374,14 +376,16 @@ def verify(config, state_dir):
                 raise LabError("Owned proxy restoration failed")
             failed = False
     except (Exception, KeyboardInterrupt) as error:
-        write_json(
+        write_private_json(
             job / "failure.json",
             {"phase": phase, "error": str(error), "type": type(error).__name__},
         )
         if lab:
             try:
                 code, diagnostic = lab.android.adb(["logcat", "-d", "-t", "100", "*:E"], 5)
-                write_json(job / "guest-errors.json", {"exitCode": code, "log": diagnostic[:16384]})
+                write_private_json(
+                    job / "guest-errors.json", {"exitCode": code, "log": diagnostic[:16384]}
+                )
             except Exception:
                 pass
         if isinstance(error, LabError):
@@ -398,7 +402,7 @@ def verify(config, state_dir):
     # Restore default all-host capture without a stale TLS-origin mapping.
     report["lab"] = original.start()
     report["reportArtifact"] = str(job / "report.json")
-    write_json(job / "report.json", report)
+    write_private_json(job / "report.json", report)
     return report
 
 

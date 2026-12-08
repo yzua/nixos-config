@@ -263,7 +263,7 @@ class Research(unittest.TestCase):
         metadata = self.metadata("manual")
         value = json.loads(metadata.read_text())
         value.update(phase="starting", writer=None)
-        helper.write_private(metadata, value)
+        helper.write_private_json(metadata, value)
         with self.assertRaisesRegex(ValueError, "ownership"):
             self.run_worker(resume=True)
         metadata.unlink()
@@ -357,7 +357,7 @@ class Research(unittest.TestCase):
             "contextWindow": 128000,
             "maxTokens": 1024,
         }
-        helper.write_private(
+        helper.write_private_json(
             self.agent / "models.json",
             {
                 "providers": {
@@ -370,7 +370,7 @@ class Research(unittest.TestCase):
                 }
             },
         )
-        helper.write_private(
+        helper.write_private_json(
             self.agent / "settings.json",
             {
                 "extensions": ["-builtin:mcp"],
@@ -378,7 +378,7 @@ class Research(unittest.TestCase):
                 "enableAnalytics": False,
             },
         )
-        helper.write_private(self.agent / "auth.json", {})
+        helper.write_private_json(self.agent / "auth.json", {})
 
     def test_real_pi_read_only_tools_and_native_followup_history(self):
         self.configure_native()

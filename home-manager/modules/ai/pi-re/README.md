@@ -395,6 +395,8 @@ Reports and raw flows are private under the caller's RE state.
 ## Verification and readiness
 
 ```bash
+python3 -B tests/pi-re-private-fs.py
+python3 -B tests/pi-re-process.py
 python3 -B tests/pi-re-config.py
 python3 -B tests/pi-re-rea.py
 python3 -B tests/pi-re-android.py

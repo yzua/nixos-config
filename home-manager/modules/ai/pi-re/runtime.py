@@ -10,8 +10,15 @@ import sys
 import time
 from pathlib import Path
 
-from android import Android, LabError, read_json, safe_path, write_json
-from initialize import private_directory
+from android import Android
+from errors import LabError
+from private_fs import (
+    open_private,
+    private_directory,
+    read_private_json,
+    safe_path,
+    write_private_json,
+)
 
 LIMIT = 16384
 DEVICE_COMMANDS = {
@@ -97,8 +104,7 @@ def local_environment(lab):
     for key in list(env):
         if key.startswith("AGENT_DEVICE_"):
             del env[key]
-    home = safe_path(lab.state / "device-home")
-    private_directory(home)
+    home = private_directory(lab.state / "device-home")
     env["HOME"] = str(home)
     env["AGENT_DEVICE_NO_UPDATE_NOTIFIER"] = "1"
     env["PATH"] = str(Path(lab.tools["adb"]).parent) + os.pathsep + env.get("PATH", "")
@@ -106,16 +112,16 @@ def local_environment(lab):
 
 
 def bounded_run(argv, env, directory, timeout=30):
-    directory = safe_path(directory)
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Deliberately a direct child, not an owned group: a timeout kills only this tool.
+    # A device daemon it starts outlives the call and is retired by Lab.retire_device.
+    directory = private_directory(directory)
     stamp = str(time.time_ns())
     output = directory / f"{stamp}.stdout"
     diagnostics = directory / f"{stamp}.stderr"
-    for path in (output, diagnostics):
-        safe_path(path)
-    with output.open("x") as out, diagnostics.open("x") as err:
-        os.chmod(output, 0o600)
-        os.chmod(diagnostics, 0o600)
+    with (
+        open_private(output, exclusive=True) as out,
+        open_private(diagnostics, exclusive=True) as err,
+    ):
         try:
             result = subprocess.run(
                 argv,
@@ -225,7 +231,7 @@ class Frida:
 
     def setup(self):
         if self.metadata.exists():
-            old = read_json(self.metadata)
+            old = read_private_json(self.metadata)
             if not self.retire_stale(old) and self.owned(old, require_running=False):
                 return {"status": "ok", "server": "running", "version": self.spec["version"]}
         # Do not replace another listener. /proc/net/tcp uses hex 69A2 for port 27042.
@@ -261,7 +267,7 @@ class Frida:
                 "pid": pid,
                 "start": self.start_ticks(pid),
             }
-            write_json(self.metadata, record)
+            write_private_json(self.metadata, record)
         except (Exception, KeyboardInterrupt):
             try:
                 if record is None:
@@ -285,13 +291,13 @@ class Frida:
     def status(self):
         if not self.metadata.exists():
             return {"status": "ok", "server": "absent"}
-        self.owned(read_json(self.metadata))
+        self.owned(read_private_json(self.metadata))
         return {"status": "ok", "server": "running", "version": self.spec["version"]}
 
     def stop(self):
         if not self.metadata.exists():
             return {"status": "ok", "server": "absent"}
-        record = read_json(self.metadata)
+        record = read_private_json(self.metadata)
         if self.retire_stale(record):
             return {"status": "ok", "server": "stopped", "staleRecordRetired": True}
         self.signal_owned(record)

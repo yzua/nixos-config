@@ -12,18 +12,10 @@ import stat
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from host_scope import exact_host
 from mitmproxy import ctx, exceptions, http
 
 DENIED = "Host not approved for traffic capture"
-
-
-def host_name(value):
-    if not isinstance(value, str) or len(value) > 253:
-        return None
-    value = value.lower()
-    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in value.split(".")):
-        return None
-    return value
 
 
 class CaptureScope:
@@ -62,12 +54,12 @@ class CaptureScope:
                 or (not capture_all and not hosts)
             ):
                 raise ValueError()
-            allowed = frozenset(host_name(host) for host in hosts)
+            allowed = frozenset(exact_host(host) for host in hosts)
             if None in allowed:
                 raise ValueError()
             fixture = config.get("fixture")
             if fixture is not None:
-                host, port = host_name(fixture["host"]), fixture["port"]
+                host, port = exact_host(fixture["host"]), fixture["port"]
                 if (
                     host is None
                     or (not capture_all and host not in allowed)
@@ -116,7 +108,7 @@ class CaptureScope:
     def http_connect(self, flow):
         # CONNECT has its own hook and does not pass through requestheaders.
         if not self.capture_all or not self.configured:
-            if host_name(flow.request.host) not in self.allowed:
+            if exact_host(flow.request.host) not in self.allowed:
                 self.deny(flow)
 
     def requestheaders(self, flow):
@@ -124,7 +116,7 @@ class CaptureScope:
         # Also reject an unapproved virtual Host authority on an approved route.
         if self.capture_all and self.configured:
             return
-        if host_name(flow.request.host) not in self.allowed:
+        if exact_host(flow.request.host) not in self.allowed:
             self.deny(flow)
             return
         authority = flow.request.host_header
@@ -133,19 +125,19 @@ class CaptureScope:
                 host = urlsplit("//" + authority).hostname
             except ValueError:
                 host = None
-            if host_name(host) not in self.allowed:
+            if exact_host(host) not in self.allowed:
                 self.deny(flow)
 
     def server_connect(self, data):
         # Last gate, covering non-HTTP CONNECT tunnels too. Setting server.error
         # aborts the connection before DNS/TCP upstream activity in mitmproxy.
         address = data.server.address
-        host = host_name(address[0]) if address else None
+        host = exact_host(address[0]) if address else None
         if (not self.capture_all or not self.configured) and host not in self.allowed:
             data.server.error = DENIED
             return
         sni = data.server.sni
-        if not self.capture_all and sni is not None and host_name(sni) != host:
+        if not self.capture_all and sni is not None and exact_host(sni) != host:
             data.server.error = DENIED
             return
         if self.fixture and host == self.fixture["host"]:

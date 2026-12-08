@@ -13,166 +13,19 @@ import os
 import re
 import shutil
 import signal
-import socket
 import stat
-import subprocess
 import sys
-import time
 import uuid
 from pathlib import Path
 
-
-class LabError(Exception):
-    def __init__(self, message, timeout=False):
-        super().__init__(message)
-        self.timeout = timeout
-
-
-def safe_path(path):
-    """Reject symlinks at every existing component, including dangling links."""
-    path = Path(os.path.abspath(path))
-    for item in (path, *path.parents):
-        if item.is_symlink():
-            raise LabError("State paths must not contain symlinks")
-    return path
-
-
-def read_json(path):
-    safe_path(path)
-    try:
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-            raise LabError("State metadata must be a caller-owned regular file")
-        if info.st_size > 16384:
-            raise LabError("State metadata is too large")
-        with path.open() as stream:
-            value = json.load(stream)
-        if not isinstance(value, dict):
-            raise ValueError()
-        return value
-    except (OSError, ValueError) as exc:
-        raise LabError("Invalid or inaccessible state metadata") from exc
-
-
-def write_json(path, value):
-    safe_path(path)
-    temp = path.with_name(path.name + "." + uuid.uuid4().hex)
-    try:
-        with open(temp, "x", opener=lambda p, f: os.open(p, f, 0o600)) as stream:
-            json.dump(value, stream)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-class Backend:
-    """Small injectable Linux process/subprocess seam for offline tests."""
-
-    now = staticmethod(time.monotonic)
-    sleep = staticmethod(time.sleep)
-
-    def run(self, argv, env, timeout, input=None):
-        # Tool output remains private; diagnostics never echo arbitrary subprocess text.
-        with tempfile_output() as output:
-            try:
-                result = subprocess.run(
-                    argv,
-                    env=env,
-                    input=input,
-                    text=True,
-                    stdout=output,
-                    stderr=subprocess.STDOUT,
-                    timeout=timeout,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired as exc:
-                raise LabError("Android tool deadline exceeded", timeout=True) from exc
-            output.seek(0)
-            return result.returncode, output.read(16384)
-
-    def spawn(self, argv, env, log):
-        return subprocess.Popen(
-            argv,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        ).pid
-
-    def host_boot(self):
-        try:
-            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-            if not boot:
-                raise ValueError()
-            return boot
-        except (OSError, ValueError) as exc:
-            raise LabError("Cannot verify host boot identity") from exc
-
-    def process(self, pid):
-        try:
-            proc = Path(f"/proc/{pid}")
-            fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
-            if fields[0] == "Z":
-                return None
-            return {
-                "start": fields[19],
-                "session": int(fields[3]),
-                "uid": proc.stat().st_uid,
-                "boot": self.host_boot(),
-            }
-        except FileNotFoundError:
-            return None
-        except (OSError, ValueError, IndexError) as exc:
-            raise LabError("Cannot verify emulator process identity") from exc
-
-    def port_free(self, port):
-        # Probe both families: an IPv6-only console must not evade preflight.
-        for family, address in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
-            try:
-                with socket.socket(family) as sock:
-                    # Stopped emulators leave TIME_WAIT connections. Reuse addresses,
-                    # not ports: live listeners must still fail this wildcard bind.
-                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                    if family == socket.AF_INET6:
-                        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-                    sock.bind((address, port))
-            except OSError as exc:
-                import errno
-
-                if family == socket.AF_INET6 and exc.errno in (errno.EAFNOSUPPORT, errno.ENODEV):
-                    continue
-                return False
-        return True
-
-    def terminate(self, pid, identity, sig):
-        # pidfd prevents signaling a recycled PID between verification and kill.
-        try:
-            fd = os.pidfd_open(pid)
-        except ProcessLookupError:
-            return
-        try:
-            if self.process(pid) != identity:
-                raise LabError("Emulator process identity changed; refusing signal")
-            signal.pidfd_send_signal(fd, sig)
-        finally:
-            os.close(fd)
-
-
-@contextlib.contextmanager
-def tempfile_output():
-    # Anonymous file avoids unbounded RAM capture and is deleted when closed.
-    import tempfile
-
-    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as stream:
-        yield stream
+from errors import LabError
+from private_fs import read_private_json, replace_file, safe_path, write_private_json
+from process import LinuxProcesses
 
 
 class Android:
     def __init__(self, config, state_dir, backend=None):
-        self.backend = backend or Backend()
+        self.backend = backend or LinuxProcesses()
         self.config = config.get("android", config)
         c = self.config
         try:
@@ -318,7 +171,7 @@ class Android:
             if required:
                 raise LabError("AVD is not owned; run create first")
             return None
-        owner = read_json(self.owner_file)
+        owner = read_private_json(self.owner_file)
         if any(owner.get(k) != v for k, v in self.identity.items()) or not isinstance(
             owner.get("token"), str
         ):
@@ -329,7 +182,7 @@ class Android:
         owner = self.owner()
         if not self.lease_file.exists():
             return None, None
-        lease = read_json(self.lease_file)
+        lease = read_private_json(self.lease_file)
         if lease.get("token") != owner["token"] or lease.get("serial") != self.serial:
             raise LabError("Foreign emulator lease")
         pid = lease.get("pid")
@@ -388,7 +241,7 @@ class Android:
             raise LabError("Pinned system image is absent; SDK downloads are not permitted")
         self.user.mkdir(mode=0o700)
         self.avds.mkdir(mode=0o700)
-        write_json(self.owner_file, {**self.identity, "token": uuid.uuid4().hex})
+        write_private_json(self.owner_file, {**self.identity, "token": uuid.uuid4().hex})
         code, _ = self.tool(
             "avdmanager",
             [
@@ -477,16 +330,7 @@ class Android:
             raise LabError("Updated AVD config would be too large")
         if updated == data and stat.S_IMODE(info.st_mode) == 0o600:
             return
-        temp = path.with_name(path.name + "." + uuid.uuid4().hex)
-        try:
-            with open(temp, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(updated)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
+        replace_file(path, updated)
 
     def device_identity(self, timeout=10):
         lease, process = self.lease()
@@ -584,7 +428,7 @@ class Android:
         if not process or process["session"] != pid or process["uid"] != os.getuid():
             raise LabError("Emulator exited or could not establish an owned session")
         try:
-            write_json(
+            write_private_json(
                 self.lease_file,
                 {
                     "token": self.owner()["token"],

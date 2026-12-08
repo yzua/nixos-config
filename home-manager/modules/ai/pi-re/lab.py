@@ -5,14 +5,22 @@ import argparse
 import json
 import os
 import shlex
-import signal
 import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
-from android import Android, LabError, read_json, safe_path, write_json
+from android import Android
+from errors import LabError
+from private_fs import (
+    open_private,
+    private_directory,
+    read_private_json,
+    safe_path,
+    write_private_json,
+)
+from process import child_running, start_group, terminate_group
 from runtime import Frida, bounded_run, device_arguments, local_environment
 from system_ca import SystemCA
 from traffic import Traffic
@@ -122,7 +130,7 @@ class Lab:
         if previous in ("", ":0"):
             previous = "null"
         if self.proxy_record.exists():
-            record = read_json(self.proxy_record)
+            record = read_private_json(self.proxy_record)
             if record.get("owner") == owner:
                 if previous == record.get("assigned"):
                     previous = "null" if record["previous"] in ("", ":0") else record["previous"]
@@ -131,7 +139,7 @@ class Lab:
                 ):
                     raise LabError("Lab proxy changed outside this run; refusing to overwrite it")
         # Publish the recovery record before changing Android's persistent setting.
-        write_json(
+        write_private_json(
             self.proxy_record,
             {"version": 1, "owner": owner, "previous": previous, "assigned": assigned},
         )
@@ -143,7 +151,7 @@ class Lab:
     def restore_proxy(self):
         if not self.proxy_record.exists():
             return
-        record = read_json(self.proxy_record)
+        record = read_private_json(self.proxy_record)
         if record.get("owner") != self.android.owner()["token"]:
             raise LabError("Proxy metadata belongs to a different AVD generation")
         current = self.shell(["settings", "get", "global", "http_proxy"])
@@ -152,7 +160,7 @@ class Lab:
         previous = "null" if record["previous"] in ("", ":0") else record["previous"]
         if current != record.get("assigned"):
             if current == previous:
-                write_json(self.proxy_record, {**record, "phase": "restored"})
+                write_private_json(self.proxy_record, {**record, "phase": "restored"})
                 return
             raise LabError("Lab proxy was changed externally; preserving that setting")
         if previous in ("null", "", ":0"):
@@ -162,7 +170,7 @@ class Lab:
         # SettingsProvider writes asynchronously. Retain recovery ownership even
         # after restoration, so abrupt VM death cannot turn our stale assignment
         # into a falsely adopted baseline on the next boot.
-        write_json(self.proxy_record, {**record, "phase": "restored"})
+        write_private_json(self.proxy_record, {**record, "phase": "restored"})
         time.sleep(2.1)
 
     def start(self, hosts=None, visible=False):
@@ -298,18 +306,15 @@ class Lab:
 
 def run_check(config, config_path, state_dir):
     """Separate 600-second qualification budget and an owned process group."""
-    from subagent import child_running, die_with_helper
-
-    root = safe_path(state_dir / "qualification")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root = private_directory(state_dir / "qualification")
     job = root / ("check-" + uuid.uuid4().hex)
     job.mkdir(mode=0o700)
-    parent = os.getpid()
     interrupted = None
-    with (job / "stdout.json").open("xb") as out, (job / "stderr.txt").open("xb") as err:
-        os.chmod(out.name, 0o600)
-        os.chmod(err.name, 0o600)
-        proc = subprocess.Popen(
+    with (
+        open_private(job / "stdout.json", exclusive=True) as out,
+        open_private(job / "stderr.txt", exclusive=True) as err,
+    ):
+        proc = start_group(
             [
                 config["python"],
                 str(Path(config["resources"]) / "verify_lab.py"),
@@ -318,11 +323,9 @@ def run_check(config, config_path, state_dir):
                 "--state-dir",
                 str(state_dir),
             ],
-            stdin=subprocess.DEVNULL,
+            helper_pid=os.getpid(),
             stdout=out,
             stderr=err,
-            start_new_session=True,
-            preexec_fn=lambda: die_with_helper(parent),
         )
         deadline = time.monotonic() + 600
         try:
@@ -333,16 +336,7 @@ def run_check(config, config_path, state_dir):
         except (Exception, KeyboardInterrupt) as error:
             interrupted = error
         finally:
-            # Leader remains unreaped until both signals: no stale group-ID kill.
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(proc.pid, sig)
-                except ProcessLookupError:
-                    pass
-                if sig == signal.SIGTERM:
-                    end = time.monotonic() + 0.75
-                    while child_running(proc) and time.monotonic() < end:
-                        time.sleep(0.025)
+            terminate_group(proc, grace=0.75)
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired as error:

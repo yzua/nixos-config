@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[1] / "home-manager/modules/ai/pi-re"
+sys.path.insert(0, str(SOURCE))
 for name in (
     "initialize",
     "android",

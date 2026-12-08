@@ -250,7 +250,9 @@ class Browser(unittest.TestCase):
         with (
             patch.object(browser, "cli_call", side_effect=interrupted),
             patch.object(browser, "acquire_daemon", side_effect=acquired),
-            patch.object(browser, "write_private", side_effect=OSError("Fixture quota exhausted")),
+            patch.object(
+                browser, "write_private_json", side_effect=OSError("Fixture quota exhausted")
+            ),
         ):
             with self.assertRaisesRegex(
                 browser.BrowserError, "read failed.*artifact recording failed"

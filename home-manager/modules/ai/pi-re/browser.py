@@ -6,18 +6,18 @@ import contextlib
 import json
 import os
 import select
-import selectors
+import shutil
 import signal
-import subprocess
 import tempfile
 import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from initialize import write_private
-from research import process_identity
-from subagent import child_running, private_directory
+from private_fs import private_directory, write_private_json
+from process import owned_group, process_identity, relay
+
+OUTPUT_BYTES = 1024 * 1024
 
 
 class BrowserError(ValueError):
@@ -41,46 +41,25 @@ def cli_call(cli, session, arguments, environment, *, timeout=30, cancelled=None
     # Capture only bounded CLI output; a timeout stops this invocation, never a global daemon.
     if cancelled is not None and cancelled():
         raise BrowserError("Documentation browser read cancelled")
-    proc = subprocess.Popen(
-        [cli, "--sessionId", session, *arguments],
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
     stdout = bytearray()
     total = 0
-    started = time.monotonic()
-    try:
-        with selectors.DefaultSelector() as selector:
-            for stream in (proc.stdout, proc.stderr):
-                os.set_blocking(stream.fileno(), False)
-                selector.register(stream, selectors.EVENT_READ)
-            while selector.get_map() or child_running(proc):
-                if cancelled is not None and cancelled():
-                    raise BrowserError("Documentation browser read cancelled")
-                if time.monotonic() - started > timeout:
-                    raise BrowserError("Documentation browser command exceeded its time budget")
-                for ready, _ in selector.select(timeout=0.05):
-                    chunk = os.read(ready.fd, 65536)
-                    if not chunk:
-                        selector.unregister(ready.fileobj)
-                        continue
-                    total += len(chunk)
-                    if total > 1024 * 1024:
-                        raise BrowserError("Documentation browser command exceeded its byte budget")
-                    if ready.fileobj is proc.stdout:
-                        stdout.extend(chunk)
-    finally:
-        # Leader is unreaped, preventing process-group identity reuse during cleanup.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
-        proc.stdout.close()
-        proc.stderr.close()
+
+    def collect(stream, chunk):
+        nonlocal total
+        total += len(chunk)
+        if total > OUTPUT_BYTES:
+            raise BrowserError("Documentation browser command exceeded its byte budget")
+        if stream == "stdout":
+            stdout.extend(chunk)
+
+    def interrupt():
+        if cancelled is not None and cancelled():
+            raise BrowserError("Documentation browser read cancelled")
+
+    # No grace period: the group is terminated as soon as the command stops being useful.
+    with owned_group([cli, "--sessionId", session, *arguments], grace=0, env=environment) as proc:
+        if relay(proc, collect, deadline=time.monotonic() + timeout, interrupt=interrupt):
+            raise BrowserError("Documentation browser command exceeded its time budget")
     if proc.returncode:
         raise BrowserError(
             "Pinned Chrome DevTools CLI command failed; raw browser diagnostics were not forwarded"
@@ -179,7 +158,7 @@ def read_page(config, state, url, *, cancelled=None):
             cancelled=cancelled,
         )
         daemon, pidfd = acquire_daemon(pid_file, settings, run_id, environment)
-        write_private(
+        write_private_json(
             artifact / "owner.json",
             {
                 "session": run_id,
@@ -219,7 +198,7 @@ def read_page(config, state, url, *, cancelled=None):
         with snapshot.open("rb") as stream:
             raw = stream.read(64 * 1024 + 1)
         text = raw[: 64 * 1024].decode("utf-8", errors="replace")
-        write_private(
+        write_private_json(
             artifact / "snapshot.json",
             {"pageId": page_id, "url": selected[0].get("url"), "text": text},
         )
@@ -249,7 +228,7 @@ def read_page(config, state, url, *, cancelled=None):
                     time.sleep(0.05)
             if pidfd is not None:
                 try:
-                    write_private(
+                    write_private_json(
                         artifact / "owner.json",
                         {
                             "session": run_id,
@@ -279,11 +258,11 @@ def read_page(config, state, url, *, cancelled=None):
             finally:
                 os.close(pidfd)
         if cleanup:
-            import shutil
-
             shutil.rmtree(scratch)
         try:
-            write_private(artifact / "cleanup.json", {"complete": cleanup, "scratch": str(scratch)})
+            write_private_json(
+                artifact / "cleanup.json", {"complete": cleanup, "scratch": str(scratch)}
+            )
         except OSError:
             recording_error = True
     record_note = " (artifact recording failed)" if recording_error else ""
