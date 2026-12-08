@@ -1,4 +1,4 @@
-# Install Claude Code and seed editable first-run preferences.
+# Install Claude Code with writable preferences and native Herdr session restore.
 
 {
   aiPackages,
@@ -38,10 +38,13 @@ in
     ".claude/statusline".source = statusLine;
   };
 
-  # Claude writes user preferences from /config. Keep existing settings and links.
+  # Seed /config preferences before Herdr merges its SessionStart hook.
   home.activation.seedClaudeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     if [[ ! -e "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
       run install -m 600 ${settings} "$HOME/.claude/settings.json"
+    fi
+    if ! run ${lib.getExe aiPackages.herdr} integration install claude; then
+      echo "Warning: Claude session restore in Herdr needs its hook. Retry with 'herdr integration install claude' after resolving the error above." >&2
     fi
   '';
 }

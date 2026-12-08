@@ -176,8 +176,9 @@ tool results or answer locally. Later edits in the proxy's settings persist. The
 service may choose another port if 18900 is occupied; reload Pi to read its actual
 saved port. Visit the loopback URL printed by `systemctl --user status
 our-free-model` only on this computer; startup logs contain a temporary management
-login link and should not be shared. Stop with `systemctl --user stop
-our-free-model`. The service restarts on login; no remote server or public port is
+login link and should not be shared. Start it with `systemctl --user start
+our-free-model` before using kilo-free, and stop it with `systemctl --user stop
+our-free-model`. It does not start at login; no remote server or public port is
 configured.
 
 Free pools can log prompts or use them for training; do not send sensitive data.

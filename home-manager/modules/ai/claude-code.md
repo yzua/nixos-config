@@ -15,6 +15,19 @@ plan captures everything the implementation will need. Use `claude -c` to pick
 up the latest conversation in the current project, or `claude -r` to pick one.
 See the [CLI reference][cli] and [plan approval guide][plan].
 
+## Resume after shutdown with Herdr
+
+Start `claude` in a Herdr pane. For a conversation started before the hook was
+installed, run `claude -r` in its project directory inside Herdr and select it
+once. Leave Claude open in the pane when shutting down. After boot, reopen the
+same Herdr session (`hd` for the default, or `herdr --session <name>` for a named
+session). Herdr uses the saved conversation ID to run `claude --resume <id>`.
+
+Both Home Manager profiles install Herdr's bundled `SessionStart` hook into
+Claude's writable settings. Check it with `herdr integration status` and look
+for `claude: current`. If a pane comes back as a shell, `claude -r` lets you
+select a conversation from Claude's local history. See [Herdr session restore][restore].
+
 ## What Nix owns
 
 - Both Home Manager profiles use the existing [`llm-agents.nix` package][package].
@@ -49,6 +62,7 @@ Authentication, session history, model selection, permissions and local
 preferences remain with Claude. The setup adds no permission grants, MCP
 servers, or plugins. No Pi or Codex settings change.
 
+[restore]: https://herdr.dev/tui/docs/session-state/#native-agent-session-restore
 [package]: https://github.com/numtide/llm-agents.nix/blob/08b7e31f36a9e1edbbe03075e53bf384193cb41d/packages/claude-code/package.nix
 [cli]: https://code.claude.com/docs/en/cli-reference
 [plan]: https://code.claude.com/docs/en/permission-modes#review-and-approve-a-plan

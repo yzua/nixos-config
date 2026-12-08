@@ -57,7 +57,6 @@ in
         launchOptions = {
           executablePath = chrome;
           headless = true;
-          args = [ "--no-sandbox" ];
         };
       };
     };
@@ -87,7 +86,9 @@ in
       Service = {
         Type = "simple";
         WorkingDirectory = cfg.projectDir;
-        ExecStartPre = "${pg}/bin/pg_isready -h 127.0.0.1 -p ${toString cfg.postgresPort} -t 60";
+        # pg_isready exits 2 on first refusal; wait for the cluster instead of
+        # relying on systemd's restart counter to paper over the startup race.
+        ExecStartPre = "/bin/sh -c 'for _ in $(seq 1 60); do ${pg}/bin/pg_isready -h 127.0.0.1 -p ${toString cfg.postgresPort} -q && exit 0; sleep 1; done; exit 1'";
         # start.sh is the supervisor: it forwards SIGTERM and honours exit code 75.
         ExecStart = "${cfg.projectDir}/start.sh -addr 127.0.0.1:${toString cfg.port} -proxy 127.0.0.1:${toString cfg.proxyPort}";
         Environment = [

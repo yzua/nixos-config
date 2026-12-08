@@ -131,6 +131,9 @@ let
     "browser.urlbar.suggest.quicksuggest.sponsored" = false;
     "media.autoplay.default" = 1; # Block audible autoplay.
     "privacy.globalprivacycontrol.enabled" = true;
+    # Home Manager installs add-ons into the profile scope, which Firefox
+    # otherwise disables until each one is enabled by hand.
+    "extensions.autoDisableScopes" = 0;
   };
 in
 {

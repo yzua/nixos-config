@@ -5,6 +5,7 @@
 {
   imports = [
     ./modules/ai
+    ./modules/artex.nix
     ./modules/desktop
     ./modules/desktop-apps
     ./modules/gaming.nix
@@ -20,4 +21,6 @@
   home.stateVersion = setup.stateVersion.home;
 
   programs.home-manager.enable = true;
+
+  services.artex.enable = true;
 }

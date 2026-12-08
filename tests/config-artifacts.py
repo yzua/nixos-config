@@ -224,6 +224,29 @@ in git.programs.git.hooks
         self.assertNotEqual(self.run_hook("pre-commit", CONFIG_TEST_SCAN_EXIT="1").returncode, 0)
         self.assertEqual(self.calls(), ["scan"])
 
+    def test_other_client_hooks_forward_arguments_stdin_and_status(self):
+        self.assertIn("pre-push", self.hooks)
+        self.assertNotIn("reference-transaction", self.hooks)
+        local = self.repo / ".git/hooks/pre-push"
+        local.write_text(
+            '#!/usr/bin/env bash\nprintf "%s|%s\\n" "$*" "$(cat)" >> "$CONFIG_TEST_CALLS"\n'
+            'exit "${CONFIG_TEST_HOOK_EXIT:-0}"\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", self.hooks["pre-push"], "hook", "origin", "url"],
+            cwd=self.repo,
+            env=self.env,
+            input="refs/heads/main",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["origin url|refs/heads/main"])
+        self.assertNotEqual(self.run_hook("pre-push", CONFIG_TEST_HOOK_EXIT="1").returncode, 0)
+        local.unlink()
+        self.assertEqual(self.run_hook("post-checkout").returncode, 0)
+
     def test_commit_subject_validation_and_repository_delegation(self):
         message = self.root / "message"
         for subject, accepted in [
@@ -512,6 +535,55 @@ in (import (root + "/home-manager/modules/desktop/gnome.nix") { inherit lib pkgs
                     enabled = ast.literal_eval(result["value"])
                     expected = ast.literal_eval(initial.removeprefix("@as "))
                     self.assertEqual(enabled, expected + ["indicator@example.test"])
+
+
+class ClaudeSettings(unittest.TestCase):
+    def test_activation_registers_herdr_for_fresh_and_existing_settings(self):
+        activation = evaluate(
+            """
+  packages = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  pkgs = packages // { writeText = builtins.toFile; };
+  lib = packages.lib // { hm.dag.entryAfter = _: script: script; };
+  aiPackages = flake.inputs.llm-agents.packages.${builtins.currentSystem};
+in (import (root + "/home-manager/modules/ai/claude-code.nix") { inherit pkgs lib aiPackages; })
+  .home.activation.seedClaudeSettings
+""",
+            {},
+        )
+        with tempfile.TemporaryDirectory(prefix="claude-herdr-test-") as directory:
+            settings = Path(directory) / ".claude/settings.json"
+            settings.parent.mkdir()
+            env = {"HOME": directory, "PATH": os.environ["PATH"]}
+            other_hook = {"hooks": [{"type": "command", "command": "echo user-hook"}]}
+            for existing in (False, True):
+                with self.subTest(existing=existing):
+                    if existing:
+                        settings.write_text(
+                            json.dumps(
+                                {
+                                    "model": "user-model",
+                                    "hooks": {"SessionStart": [other_hook]},
+                                }
+                            )
+                        )
+                    for _ in range(2):
+                        subprocess.run(
+                            ["bash", "-eu", "-c", 'run() { "$@"; }\n' + activation],
+                            env=env,
+                            check=True,
+                            capture_output=True,
+                            timeout=10,
+                        )
+                    data = json.loads(settings.read_text())
+                    events = data["hooks"]["SessionStart"]
+                    if existing:
+                        self.assertEqual(data["model"], "user-model")
+                        self.assertIn(other_hook, events)
+                    else:
+                        self.assertIn("statusLine", data)
+                    commands = [h["command"] for e in events for h in e["hooks"]]
+                    self.assertEqual(sum("herdr-agent-state.sh" in cmd for cmd in commands), 1)
+                    self.assertTrue((settings.parent / "hooks/herdr-agent-state.sh").is_file())
 
 
 class PiInitialization(unittest.TestCase):
