@@ -67,16 +67,18 @@ in
     }) base.extensionNames
   );
 
-  # Pi has no session retention; prune files untouched for 90 days, then empty folders.
+  # Pi has no session retention; prune files untouched for 45 days, then empty folders.
+  # The RE entries are command logs only: engagements, captures and the emulator stay.
   systemd.user.services.pi-session-retention = {
-    Unit.Description = "Remove Pi session files older than 90 days";
+    Unit.Description = "Remove Pi session files and RE command logs older than 45 days";
     Service = {
       Type = "oneshot";
       ExecStart = pkgs.writeShellScript "pi-session-retention" ''
         for sessions in ${lib.escapeShellArg agentDir}/sessions \
-          ${lib.escapeShellArg config.xdg.stateHome}/pi-{base,home,re}/sessions; do
+          ${lib.escapeShellArg config.xdg.stateHome}/pi-{base,home,re}/sessions \
+          ${lib.escapeShellArg config.xdg.stateHome}/pi-re/device-{commands,cleanup,help}; do
           [ -d "$sessions" ] || continue
-          ${pkgs.findutils}/bin/find "$sessions" -mindepth 1 -type f -mtime +90 -delete
+          ${pkgs.findutils}/bin/find "$sessions" -mindepth 1 -type f -mtime +45 -delete
           ${pkgs.findutils}/bin/find "$sessions" -mindepth 1 -type d -empty -delete
         done
       '';

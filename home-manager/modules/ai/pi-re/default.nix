@@ -14,16 +14,19 @@ let
   contract = pkgs.writeText "pi-re-contract.md" (
     builtins.readFile base.instructions + "\n" + builtins.readFile ./contract.md
   );
-  resources = pkgs.runCommand "pi-re-resources" { } ''
-    mkdir -p "$out/lib/pi-re"
-    cp -r ${./.}/. "$out/lib/pi-re/"
-    chmod u+w "$out/lib/pi-re/contract.md"
-    cp ${contract} "$out/lib/pi-re/contract.md"
-    cp -r ${../../../../tests/fixtures/pi-re-android} "$out/lib/pi-re/fixture"
-    mkdir -p "$out/lib/pi-re/upstream"
-    cp -r ${reaTools.cli}/lib/rea/skills/reverse-engineer-anything "$out/lib/pi-re/upstream/"
-    cp ${reaTools.cli}/lib/rea/LICENSE "$out/lib/pi-re/upstream/LICENSE-REA"
-  '';
+  # traffic.py accepts this addon API series only; fail evaluation on a new major.
+  resources =
+    assert lib.versions.major pkgs.mitmproxy.version == "12";
+    pkgs.runCommand "pi-re-resources" { } ''
+      mkdir -p "$out/lib/pi-re"
+      cp -r ${./.}/. "$out/lib/pi-re/"
+      chmod u+w "$out/lib/pi-re/contract.md"
+      cp ${contract} "$out/lib/pi-re/contract.md"
+      cp -r ${../../../../tests/fixtures/pi-re-android} "$out/lib/pi-re/fixture"
+      mkdir -p "$out/lib/pi-re/upstream"
+      cp -r ${reaTools.cli}/lib/rea/skills/reverse-engineer-anything "$out/lib/pi-re/upstream/"
+      cp ${reaTools.cli}/lib/rea/LICENSE "$out/lib/pi-re/upstream/LICENSE-REA"
+    '';
   # Reuse the already managed pinned CLI, not an ambient PATH installation.
   chromeDevtools = builtins.head (import ../chrome-devtools { inherit pkgs; }).home.packages;
   python = "${androidTools.python}/bin/python3";

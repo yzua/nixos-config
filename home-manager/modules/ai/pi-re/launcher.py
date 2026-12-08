@@ -291,8 +291,10 @@ def main():
     command = pi_arguments(config, locations, args)
     if Path(config["agentDir"]) != locations["agent"]:
         raise ValueError("The shared agent directory must match the caller's canonical Pi path")
-    with contextlib.redirect_stdout(sys.stderr):
-        initialize(locations["legacy_agent"], locations["state"], locations["agent"])
+    # The legacy-profile migration runs once; later launches skip it and its lock.
+    if not (locations["state"] / "shared-config-v1.json").is_file():
+        with contextlib.redirect_stdout(sys.stderr):
+            initialize(locations["legacy_agent"], locations["state"], locations["agent"])
     validate_rea_mcp(config, locations)
     locations["sessions"].mkdir(parents=True, exist_ok=True, mode=0o700)
     if locations["sessions"].is_symlink():
