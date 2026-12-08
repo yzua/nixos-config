@@ -13,11 +13,10 @@ const families: ModelRef[] = [
   { provider: "codex-lb", id: "gpt-fixture" },
   { provider: "codex-lb", id: "gpt-other" },
   { provider: "zai", id: "glm-fixture" },
-  { provider: "opencode-cli", id: "opencode/free-fixture" },
   { provider: "kilo-free", id: "kilo-auto/free" },
   { provider: "freepi", id: "deepseek-fixture" },
 ];
-const [codex, codexOther, zai, opencode, kilo, freepi] = families;
+const [codex, codexOther, zai, kilo, freepi] = families;
 const name = (model: ModelRef) => `${model.provider}/${model.id}`;
 
 // Authenticated catalog without a parent provider (the installed registry
@@ -46,22 +45,17 @@ function errorOf(result: object): string {
   return (result as { error: string }).error;
 }
 
-test("refuses every cross-family model except within the free pool", async () => {
-  const free = ["opencode-cli", "kilo-free"];
+test("refuses every cross-family model", async () => {
   let refused = 0;
   for (const active of families.filter((model) => model !== codexOther)) {
     for (const target of families.filter((model) => model.provider !== active.provider)) {
       const result = await resolve({ parent: { model: active }, requested: name(target) });
-      if (free.includes(active.provider) && free.includes(target.provider)) {
-        assert.deepEqual({ model: result.model }, { model: name(target) });
-        continue;
-      }
       assert.match(errorOf(result), new RegExp(`belongs to provider ${target.provider}`));
       assert.match(errorOf(result), new RegExp(`this session's provider is ${active.provider}`));
       refused++;
     }
   }
-  assert.equal(refused, 22);
+  assert.equal(refused, 15);
 });
 
 test("profile pins, Claude roles and separate agent dirs cannot bypass the family", async () => {
@@ -101,11 +95,7 @@ test("children inherit the parent's live model, falling back to PI_PROVIDER for 
 });
 
 test("picks overrides inside the family", async () => {
-  for (const [active, target] of [
-    [codex, codexOther],
-    [opencode, kilo],
-    [kilo, opencode],
-  ]) {
+  for (const [active, target] of [[codex, codexOther]]) {
     const result = await resolve({ parent: { model: active }, requested: name(target) });
     assert.equal(result.model, name(target));
   }
@@ -120,8 +110,8 @@ test("lists only family models, narrowed by the enabled scope", () => {
   const listed = listChildModels({ model: kilo }, families);
   assert.deepEqual(listed, {
     provider: "kilo-free",
-    family: ["opencode-cli", "kilo-free"],
-    models: [name(opencode), name(kilo)],
+    family: ["kilo-free"],
+    models: [name(kilo)],
   });
   assert.deepEqual(listChildModels({ model: codex }, families, [codexOther]).models, [
     name(codexOther),
@@ -137,12 +127,11 @@ test("lists only family models, narrowed by the enabled scope", () => {
 test("steering and resume refuse durable out-of-family or unpinned models", () => {
   assert.match(
     childModelFamilyError({ model: kilo }, name(codex)) ?? "",
-    /"codex-lb\/gpt-fixture" is outside this session's provider family \(opencode-cli, kilo-free\)/,
+    /"codex-lb\/gpt-fixture" is outside this session's provider family \(kilo-free\)/,
   );
   assert.match(childModelFamilyError({ model: kilo }, null) ?? "", /null is outside/);
   assert.match(childModelFamilyError({ model: codex }, "codex-lb/") ?? "", /outside/);
   assert.equal(childModelFamilyError({ model: codex }, name(codexOther)), null);
-  assert.equal(childModelFamilyError({ model: kilo }, name(opencode)), null);
   assert.equal(childModelFamilyError({}, null), null);
 });
 
@@ -252,7 +241,6 @@ test("thinking overrides are validated and normalized independently of model", a
 });
 
 test("restricted children load the provider shim their model needs", () => {
-  assert.equal(providerShim(name(opencode))?.file, "../../../opencode-cli/index.ts");
   assert.equal(providerShim(name(kilo))?.file, "../../../our-free-model.ts");
   assert.match(providerShim(name(kilo))!.missing, /free-model provider extension is missing/);
   assert.equal(providerShim(name(freepi))?.file, "../../../freepi-provider.ts");

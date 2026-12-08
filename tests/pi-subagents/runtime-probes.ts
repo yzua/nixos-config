@@ -86,7 +86,6 @@ export default function (pi: ExtensionAPI) {
               { provider: "codex-lb", id: "gpt-fixture" },
               { provider: "codex-lb", id: "gpt-other" },
               { provider: "zai", id: "glm-fixture" },
-              { provider: "opencode-cli", id: "opencode/free-fixture" },
               { provider: "kilo-free", id: "kilo-auto/free" },
               { provider: "freepi", id: "deepseek-fixture" },
             ];
@@ -129,7 +128,7 @@ export default function (pi: ExtensionAPI) {
             setProfile();
             parent.model = models[0];
             await refuse("codex-lb-to-zai", "zai/glm-fixture");
-            parent.model = models[4];
+            parent.model = models[3];
             await refuse("kilo-free-to-codex-lb", "codex-lb/gpt-fixture");
             setProfile("model: codex-lb/gpt-fixture\n");
             await refuse("profile-bypass");
@@ -159,7 +158,7 @@ export default function (pi: ExtensionAPI) {
               });
             }
             results.inherited = valid;
-            parent.model = models[4];
+            parent.model = models[3];
             const listed = await invoke("subagents_list", {});
             results.listed = listed.content.map((c: any) => c.text).join("\n");
             const first = valid[0]!.details;
@@ -211,7 +210,7 @@ export default function (pi: ExtensionAPI) {
             ).details;
             const resumed = [...subagentRuns.running.values()].find((r) => r.name === first.name)!;
             results.resumeCommand = readFileSync(resumed.launchScriptFile!, "utf8");
-            parent.model = models[4];
+            parent.model = models[3];
             const legacy = valid[1]!.details;
             const legacyPath = `${legacy.sessionFile}.loadout.json`;
             const snapshot = JSON.parse(readFileSync(legacyPath, "utf8"));

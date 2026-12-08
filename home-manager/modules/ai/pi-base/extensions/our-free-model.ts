@@ -14,7 +14,6 @@ const kiloLevels = {
   max: null,
 };
 
-// Kilo stays on the local proxy; OpenCode is owned by the official-CLI bridge.
 function model(
   id: string,
   name: string,

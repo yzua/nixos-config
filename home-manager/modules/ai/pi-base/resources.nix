@@ -5,7 +5,7 @@
   setup,
 }:
 let
-  bundle = import ./extension-resources.nix { inherit aiPackages pkgs setup; };
+  bundle = import ./extension-resources.nix { inherit pkgs setup; };
   directory = "${bundle}/lib/pi-config";
   extensionNames = [
     "ask-user-question.ts"
@@ -15,7 +15,6 @@ let
     "exit-on-quit.ts"
     "our-free-model.ts"
     "freepi-provider.ts"
-    "opencode-cli"
     "prompt-snippets"
     "web-fetch"
     "web-search"

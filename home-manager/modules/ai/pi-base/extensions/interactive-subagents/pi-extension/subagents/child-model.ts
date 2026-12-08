@@ -16,9 +16,6 @@ export interface ParentModel {
 
 export const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
-/** Only the two anonymous free pools may delegate across provider boundaries. */
-const FREE_FAMILY = ["opencode-cli", "kilo-free"];
-
 const qualified = (model: ModelRef) => `${model.provider}/${model.id}`;
 
 export function sessionProvider(parent: ParentModel): string | null {
@@ -30,7 +27,7 @@ export function sessionProvider(parent: ParentModel): string | null {
 export function providerFamily(parent: ParentModel): string[] | null {
   const provider = sessionProvider(parent);
   if (!provider) return null;
-  return FREE_FAMILY.includes(provider) ? [...FREE_FAMILY] : [provider];
+  return [provider];
 }
 
 function familyModels<T extends ModelRef>(parent: ParentModel, models: readonly T[]): T[] {
@@ -198,11 +195,9 @@ export async function resolveChildModel(request: ChildModelRequest): Promise<Chi
 export function providerShim(
   model: string | null | undefined,
 ): { file: string; missing: string } | null {
-  if (model?.startsWith("opencode-cli/") || model?.startsWith("kilo-free/")) {
+  if (model?.startsWith("kilo-free/")) {
     return {
-      file: model.startsWith("opencode-cli/")
-        ? "../../../opencode-cli/index.ts"
-        : "../../../our-free-model.ts",
+      file: "../../../our-free-model.ts",
       missing: "The free-model provider extension is missing; refusing a fallback model.",
     };
   }
