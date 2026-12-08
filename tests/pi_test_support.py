@@ -50,7 +50,7 @@ def _direct_pi_behind_wrapper(executable: Path) -> str | None:
         scripts.append(Path(executable.resolve()))
         for _hop in range(3):
             text = "\n".join(path.read_text(errors="replace")[:4000] for path in scripts)
-            match = re.search(r"(\S+-pi-coding-runtime\.json)", text)
+            match = re.search(r"(\S+-pi-coding-(?:runtime|spec)\.json)", text)
             if match:
                 config = json.loads(Path(match.group(1)).read_text())
                 candidate = Path(config["pi"])
@@ -93,6 +93,149 @@ def require_web_fetch_dependencies() -> Path:
             "Managed web-fetch dependencies are required; set PI_WEB_FETCH_DIR to test another installation."
         )
     return directory.absolute()
+
+
+BUILTIN_TOOLS = ["read", "bash", "edit", "write"]
+WEB_TOOLS = ["ask_user_question", "web_search", "web_fetch"]
+SPAWNING_TOOLS = ["subagent", "subagent_message", "subagents_list"]
+RE_SKILLS = [
+    "re-intake",
+    "android-static",
+    "android-runtime",
+    "web-protocol",
+    "native-analysis",
+    "finding-validation",
+    "adapter-build",
+    "re-browser",
+    "re-device",
+    "rea-analysis",
+]
+_LOAD_FLAGS = [
+    "--no-approve",
+    "--no-context-files",
+    "--no-skills",
+    "--no-extensions",
+    "--no-prompt-templates",
+    "--no-themes",
+    "--offline",
+    "--no-mcp",
+]
+_ENVIRONMENT = {
+    "scrubPrefixes": ["PI_RE_"],
+    "explicitProfiles": ["pi-re", "pi-home", "pi-base"],
+    "domainStates": ["pi-re"],
+    "domainConfig": ["PI_RE_CONFIG"],
+}
+
+
+def profile_spec(
+    profile,
+    *,
+    pi="/pinned/pi",
+    agent_dir=".pi/agent",
+    sessions=None,
+    extensions=(),
+    instructions=(),
+    skills=(),
+    child=None,
+    **extra,
+):
+    """Fixture copy of profile-spec.nix output; launchers read only this shape."""
+    if profile == "pi-coding":
+        return {
+            "profile": profile,
+            "pi": pi,
+            "discovery": "native",
+            "agentDir": agent_dir,
+            "environment": _ENVIRONMENT,
+        }
+    load = [flag for flag in _LOAD_FLAGS if profile != "pi-re" or flag != "--no-mcp"]
+    return {
+        "profile": profile,
+        "pi": pi,
+        "discovery": "explicit",
+        "agentDir": agent_dir,
+        "sessions": sessions or f"{profile}/sessions",
+        "arguments": {
+            "load": load,
+            "value": ["--model", "--provider", "--thinking", "--mode", "--session"],
+            "bool": ["--print", "-p", "--continue", "-c", "--resume", "-r", "--verbose"],
+            "modes": ["text", "json"],
+        },
+        "tools": BUILTIN_TOOLS + WEB_TOOLS + SPAWNING_TOOLS,
+        "extensions": list(extensions),
+        "instructions": list(instructions),
+        "skills": list(skills),
+        "environment": _ENVIRONMENT,
+        "child": {
+            "sessions": f"{profile}/interactive-subagents/sessions",
+            "instructions": list(instructions),
+            "skills": list(skills),
+            "extensions": list(extensions),
+            "tools": BUILTIN_TOOLS
+            + ["grep", "find", "ls"]
+            + WEB_TOOLS
+            + SPAWNING_TOOLS
+            + ["ask_question"],
+            "extensionTools": WEB_TOOLS + SPAWNING_TOOLS,
+            "flags": [f for f in _LOAD_FLAGS if f not in ("--no-approve", "--no-extensions")],
+            "scrubEnv": [
+                "PI_RE_CONFIG",
+                "PI_RE_CHILD",
+                "PI_RE_CHILD_SESSION_DIR",
+                "PI_RE_RESEARCH",
+                "PI_RE_RESEARCH_ROOT",
+            ],
+            **(child or {}),
+        },
+        "subcommands": {},
+        "help": [f"{profile} [prompt]"],
+        **extra,
+    }
+
+
+def re_spec(
+    resources, common_extensions, *, pi="/pinned/pi", common_skills=(), agent_dir=".pi/agent"
+):
+    """Fixture copy of pi-re/default.nix's spec for a resource directory."""
+    resources = Path(resources)
+    skills = [str(resources / "skills" / name) for name in RE_SKILLS]
+    return profile_spec(
+        "pi-re",
+        pi=pi,
+        agent_dir=agent_dir,
+        extensions=[
+            str(resources / "flash-subagent.ts"),
+            str(resources / "research-subagent.ts"),
+            *map(str, common_extensions),
+        ],
+        instructions=[str(resources / "contract.md")],
+        skills=skills,
+        child={
+            "skills": [*map(str, common_skills), *skills],
+            "extensions": list(map(str, common_extensions)),
+        },
+        tools=BUILTIN_TOOLS
+        + WEB_TOOLS
+        + ["re_subagent", "research_subagent", "research_subagent_message"]
+        + SPAWNING_TOOLS,
+        workerTools=BUILTIN_TOOLS,
+        rootSkills=list(map(str, common_skills)),
+        promptTemplates=[str(resources / "prompts")],
+    )
+
+
+def with_re_spec(config):
+    """Move an RE runtime fixture's loadout fields into its generated-spec shape."""
+    config = dict(config)
+    config["spec"] = re_spec(
+        config["resources"],
+        config.pop("commonExtensions"),
+        pi=config["pi"],
+        common_skills=config.pop("commonSkills", ()),
+        agent_dir=config.pop("agentDir", ".pi/agent"),
+    )
+    return config
 
 
 def isolated_environment() -> dict[str, str]:

@@ -11,6 +11,8 @@ import time
 import uuid
 from pathlib import Path
 
+from pi_test_support import with_re_spec
+
 REPO = Path(__file__).resolve().parents[1]
 CODE = REPO / "home-manager/modules/ai/pi-re"
 PI_CODE = REPO / "home-manager/modules/ai/pi-base"
@@ -103,27 +105,29 @@ export default function(pi) {{
         config = root / "runtime.json"
         private_json(
             config,
-            {
-                "pi": str(pi),
-                "resources": str(CODE),
-                "python": os.sys.executable,
-                "agentDir": str(agent),
-                "commonExtensions": list(
-                    map(
-                        str,
-                        (
-                            integration,
-                            question,
-                            web_stub,
-                            PI_CODE
-                            / "extensions/interactive-subagents/pi-extension/subagents/index.ts",
-                        ),
-                    )
-                ),
-                "webSearchExtension": str(web_stub),
-                "webFetchExtension": str(web_stub),
-                "capabilities": [],
-            },
+            with_re_spec(
+                {
+                    "pi": str(pi),
+                    "resources": str(CODE),
+                    "python": os.sys.executable,
+                    "agentDir": str(agent),
+                    "commonExtensions": list(
+                        map(
+                            str,
+                            (
+                                integration,
+                                question,
+                                web_stub,
+                                PI_CODE
+                                / "extensions/interactive-subagents/pi-extension/subagents/index.ts",
+                            ),
+                        )
+                    ),
+                    "webSearchExtension": str(web_stub),
+                    "webFetchExtension": str(web_stub),
+                    "capabilities": [],
+                }
+            ),
         )
         bindir = root / "bin"
         bindir.mkdir()

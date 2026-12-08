@@ -8,15 +8,9 @@
 }:
 let
   base = import ../pi-base/resources.nix { inherit aiPackages pkgs setup; };
-  runtime = pkgs.writeText "pi-coding-runtime.json" (
-    builtins.toJSON {
-      inherit (base) pi;
-      profile = "pi-coding";
-      agentDir = ".pi/agent";
-    }
-  );
+  spec = base.specFile (base.profileSpec.native { profile = "pi-coding"; });
   coding = pkgs.writeShellScript "pi-coding-launch" ''
-    exec ${pkgs.python3}/bin/python3 ${../pi-base/launcher.py} ${runtime} "$@"
+    exec ${pkgs.python3}/bin/python3 ${../pi-base/launcher.py} ${spec} "$@"
   '';
   wrapper =
     name:

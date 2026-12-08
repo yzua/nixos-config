@@ -38,22 +38,13 @@ let
     }
   );
   agentDir = "${config.home.homeDirectory}/.pi/agent";
-  runtime = pkgs.writeText "pi-base-runtime.json" (
-    builtins.toJSON {
-      agentDir = ".pi/agent";
-      inherit (base) pi commonExtensions;
-      profile = "pi-base";
-      sessions = "pi-base/sessions";
-      instructions = [ base.instructions ];
-      skills = base.commonSkills;
-    }
-  );
+  spec = base.specFile (base.profileSpec.explicit { profile = "pi-base"; });
 in
 {
   imports = [ ../chrome-devtools ];
   home.packages = [
     (pkgs.writeShellScriptBin "pi-base" ''
-      exec ${pkgs.python3}/bin/python3 ${./launcher.py} ${runtime} "$@"
+      exec ${pkgs.python3}/bin/python3 ${./launcher.py} ${spec} "$@"
     '')
   ];
   home.file = {

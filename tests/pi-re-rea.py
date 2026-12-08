@@ -299,7 +299,7 @@ class ReaTests(unittest.TestCase):
             process.stdout.close()
 
     def test_prompts_and_domain_skills_route_to_reviewed_backend(self):
-        self.assertIn('"rea-analysis"', (CODE / "launcher.py").read_text())
+        self.assertIn('"rea-analysis"', (CODE / "default.nix").read_text())
         self.assertIn("pi-re rea", (CODE / "contract.md").read_text())
         for name in ("re-map", "re-build", "re-prove"):
             prompt = (CODE / f"prompts/{name}.md").read_text()

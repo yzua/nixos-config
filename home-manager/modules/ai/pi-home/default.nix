@@ -21,17 +21,18 @@ let
     ln -s ${tvPackages} "$out"
   '';
   tvConfig = pkgs.writeText "pi-home-tv.json" (builtins.toJSON setup.pi.home.samsung);
-  runtime = pkgs.writeText "pi-home-runtime.json" (
-    builtins.toJSON {
-      inherit (base) pi commonExtensions;
+  spec = base.specFile (
+    base.profileSpec.explicit {
       profile = "pi-home";
-      agentDir = ".pi/agent";
-      sessions = "pi-home/sessions";
       instructions = [ instructions ];
       skills = base.commonSkills ++ [ ./skills/samsung-tv ];
-      tvPython = "${tvPython}/bin/python3";
-      tvScript = ./tv.py;
-      inherit tvConfig;
+      # On demand only: no TV connection at profile startup.
+      subcommands.tv.exec = [
+        "${tvPython}/bin/python3"
+        ./tv.py
+        tvConfig
+      ];
+      moreHelp = [ "pi-home tv --help  (on-demand Samsung control; no startup connection)" ];
     }
   );
 in
@@ -39,7 +40,7 @@ in
   imports = [ ../pi-base ];
   home.packages = [
     (pkgs.writeShellScriptBin "pi-home" ''
-      exec ${pkgs.python3}/bin/python3 ${../pi-base/launcher.py} ${runtime} "$@"
+      exec ${pkgs.python3}/bin/python3 ${../pi-base/launcher.py} ${spec} "$@"
     '')
   ];
 }

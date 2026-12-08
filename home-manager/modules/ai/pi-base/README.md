@@ -21,6 +21,13 @@ roles live in `agents/`; RE additionally keeps its two specialized delegation sy
 into the existing coding discovery directory; Herdr retains ownership of its writable
 coding reporter. Explicit-load roots use the pinned reporter directly.
 
+Each profile module emits one launch spec from `profile-spec.nix`: argument policy,
+root tools and resources, child policy, environment scrubbing and subcommands
+(`pi-home tv`, RE `doctor`/`lab`/...). `launcher.py` is the single launcher that
+reads it; `pi-re/launcher.py` stays a thin entry point because RE workers, the REA
+MCP transport and lab helpers re-enter it under `PI_RE_CONFIG`, which embeds the
+spec. It adds only RE's worker/root loadout split and private child-session checks.
+
 For new Home/Base/RE interactive workers, a saved child policy pins the native Pi,
 canonical configuration path, origin instructions/skills, explicit extension/tool
 loadout and `${XDG_STATE_HOME:-$HOME/.local/state}/<profile>/interactive-subagents/sessions`.

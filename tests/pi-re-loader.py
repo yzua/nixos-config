@@ -17,7 +17,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from pi_test_support import pdf_fixture, require_web_fetch_dependencies
+from pi_test_support import pdf_fixture, require_web_fetch_dependencies, with_re_spec
 
 
 def main():
@@ -404,44 +404,46 @@ def main():
                 runtime = home / "config.json"
                 runtime.write_text(
                     json.dumps(
-                        {
-                            "pi": str(args.pi.resolve()),
-                            "python": os.sys.executable,
-                            "resources": str(code),
-                            "agentDir": str(source),
-                            "commonSkills": [str(common_chrome)],
-                            "commonExtensions": [
-                                str(
-                                    Path(shutil.which("herdr")).resolve().parents[1]
-                                    / "share/herdr/integrations/pi/herdr-agent-state.ts"
-                                ),
-                                str(
-                                    root
-                                    / "home-manager/modules/ai/pi-base/extensions/ask-user-question.ts"
-                                ),
-                                str(
-                                    root
-                                    / "home-manager/modules/ai/pi-base/extensions/upstream-retry.ts"
-                                ),
-                                str(
-                                    root
-                                    / "home-manager/modules/ai/pi-base/extensions/network-diagnostics.ts"
-                                ),
-                                str(
-                                    root
-                                    / "home-manager/modules/ai/pi-base/extensions/prompt-snippets/index.ts"
-                                ),
-                                str(
-                                    root
-                                    / "home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/index.ts"
-                                ),
-                                str(search / "index.ts"),
-                                str(fetch / "index.ts"),
-                            ],
-                            "webSearchExtension": str(search / "index.ts"),
-                            "webFetchExtension": str(fetch / "index.ts"),
-                            "capabilities": [],
-                        }
+                        with_re_spec(
+                            {
+                                "pi": str(args.pi.resolve()),
+                                "python": os.sys.executable,
+                                "resources": str(code),
+                                "agentDir": str(source),
+                                "commonSkills": [str(common_chrome)],
+                                "commonExtensions": [
+                                    str(
+                                        Path(shutil.which("herdr")).resolve().parents[1]
+                                        / "share/herdr/integrations/pi/herdr-agent-state.ts"
+                                    ),
+                                    str(
+                                        root
+                                        / "home-manager/modules/ai/pi-base/extensions/ask-user-question.ts"
+                                    ),
+                                    str(
+                                        root
+                                        / "home-manager/modules/ai/pi-base/extensions/upstream-retry.ts"
+                                    ),
+                                    str(
+                                        root
+                                        / "home-manager/modules/ai/pi-base/extensions/network-diagnostics.ts"
+                                    ),
+                                    str(
+                                        root
+                                        / "home-manager/modules/ai/pi-base/extensions/prompt-snippets/index.ts"
+                                    ),
+                                    str(
+                                        root
+                                        / "home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/index.ts"
+                                    ),
+                                    str(search / "index.ts"),
+                                    str(fetch / "index.ts"),
+                                ],
+                                "webSearchExtension": str(search / "index.ts"),
+                                "webFetchExtension": str(fetch / "index.ts"),
+                                "capabilities": [],
+                            }
+                        )
                     )
                 )
                 env["PI_RE_CONFIG"] = str(runtime)

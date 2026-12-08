@@ -23,11 +23,8 @@ let
   entryPoints = {
     interactive-subagents = "/pi-extension/subagents/index.ts";
   };
-in
-{
-  inherit bundle directory extensionNames;
-  commonSkills = [ (import ./chrome-skill.nix { inherit pkgs; }).directory ];
   pi = pkgs.lib.getExe aiPackages.pi;
+  commonSkills = [ (import ./chrome-skill.nix { inherit pkgs; }).directory ];
   # Herdr manages its coding reporter itself. Explicit-load roots use its pinned copy.
   commonExtensions = [
     "${aiPackages.herdr}/share/herdr/integrations/pi/herdr-agent-state.ts"
@@ -39,4 +36,24 @@ in
     }"
   ) extensionNames;
   instructions = ./AGENTS.md;
+in
+{
+  inherit
+    bundle
+    directory
+    extensionNames
+    commonSkills
+    pi
+    commonExtensions
+    instructions
+    ;
+  # Profiles build their launcher spec here so shared policy lists exist once.
+  profileSpec = import ./profile-spec.nix {
+    inherit (pkgs) lib;
+    inherit pi commonExtensions commonSkills;
+    baseInstructions = instructions;
+  };
+  # The single profile launcher (launcher.py) reads this one generated file.
+  specFile = spec: pkgs.writeText "${spec.profile}-spec.json" (builtins.toJSON spec);
+  launcher = ./launcher.py;
 }

@@ -17,6 +17,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / "home-manager/modules/ai/pi-re"
 sys.path.insert(0, str(CODE))
+sys.path.insert(0, str(ROOT / "tests"))
+from pi_test_support import RE_SKILLS, re_spec  # noqa: E402
 
 
 def load(name):
@@ -359,7 +361,7 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
 
     def test_catalog_loading_is_explicit(self):
         resources = self.root / "resources"
-        for skill in launcher.SKILLS:
+        for skill in RE_SKILLS:
             path = resources / "skills" / skill
             path.mkdir(parents=True)
             (path / "SKILL.md").write_text("fixture")
@@ -377,9 +379,8 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
         for extension in extensions:
             extension.write_text("export default function() {}")
         config = {
-            "pi": "/fixture/bin/pi",
             "resources": str(resources),
-            "commonExtensions": list(map(str, extensions[2:])),
+            "spec": re_spec(resources, extensions[2:], pi="/fixture/bin/pi"),
         }
         locations = {"sessions": self.state / "sessions"}
         with patch.dict(os.environ, {"PI_RE_CHILD": "0"}):
@@ -402,7 +403,7 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
             extension.write_text("export default function() {}")
         for flag in ("--no-approve", "--no-context-files", "--no-extensions", "--no-skills"):
             self.assertIn(flag, args)
-        self.assertEqual(args.count("--skill"), len(launcher.SKILLS))
+        self.assertEqual(args.count("--skill"), len(RE_SKILLS))
         self.assertEqual(args[-2:], ["--print", "inspect"])
         self.assertIn(str(locations["sessions"]), args)
 
@@ -415,7 +416,7 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
         self.assertNotIn("MCP/delegation remain disabled", prompt)
         self.assertIn("enabled root-only delegation", contract)
         resources = self.root / "resources"
-        for skill in launcher.SKILLS:
+        for skill in RE_SKILLS:
             directory = resources / "skills" / skill
             directory.mkdir(parents=True)
             (directory / "SKILL.md").write_text("fixture")
@@ -427,9 +428,8 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
         for resource in (reporter, question, search, fetch):
             resource.write_text("fixture")
         config = {
-            "pi": "/fixture/bin/pi",
             "resources": str(resources),
-            "commonExtensions": list(map(str, (reporter, question, search, fetch))),
+            "spec": re_spec(resources, (reporter, question, search, fetch), pi="/fixture/bin/pi"),
         }
         locations = {"sessions": self.state / "sessions"}
         with patch.dict(os.environ, {"PI_RE_CHILD": "0"}):
@@ -464,10 +464,13 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
         with patch.dict(os.environ, {"PI_RE_CHILD": "1"}):
             launcher.validate_rea_mcp(config, locations)
 
+    def checked_args(self, args):
+        return launcher.base.checked_args(args, self.state, re_spec(self.root, ()))
+
     def test_protected_flags_rejected(self):
         for flag in ("--approve", "--skill", "--extension", "--session-dir", "--system-prompt"):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                launcher.checked_args([flag, "/foreign"], self.state)
+                self.checked_args([flag, "/foreign"])
 
     def test_foreign_session_rejected_and_re_session_accepted(self):
         self.state.mkdir()
@@ -476,18 +479,16 @@ module.initialize(Path({str(self.agent)!r}), Path({str(self.state)!r}), Path({st
         own = self.state / "own.jsonl"
         own.write_text("fixture")
         with self.assertRaises(ValueError):
-            launcher.checked_args(["--session", str(foreign)], self.state)
+            self.checked_args(["--session", str(foreign)])
         self.assertEqual(
-            launcher.checked_args(["--session", str(own)], self.state),
+            self.checked_args(["--session", str(own)]),
             ["--session", str(own.resolve())],
         )
 
     def test_json_and_prompt_separator(self):
-        self.assertEqual(
-            launcher.checked_args(["--", "--approve"], self.state), ["--", "--approve"]
-        )
+        self.assertEqual(self.checked_args(["--", "--approve"]), ["--", "--approve"])
         with self.assertRaises(ValueError):
-            launcher.checked_args(["--mode", "rpc"], self.state)
+            self.checked_args(["--mode", "rpc"])
 
     def test_doctor_has_no_subprocess_or_private_configuration_reads(self):
         config = {"capabilities": [{"id": "missing", "skill": "fixture", "tools": {}}]}

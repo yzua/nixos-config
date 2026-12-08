@@ -20,6 +20,9 @@ let
     pkgs.runCommand "pi-re-resources" { } ''
       mkdir -p "$out/lib/pi-re"
       cp -r ${./.}/. "$out/lib/pi-re/"
+      # The RE entry point delegates shared launch policy to the base launcher.
+      mkdir -p "$out/lib/pi-base"
+      cp ${base.launcher} "$out/lib/pi-base/launcher.py"
       chmod u+w "$out/lib/pi-re/contract.md"
       cp ${contract} "$out/lib/pi-re/contract.md"
       cp -r ${../../../../tests/fixtures/pi-re-android} "$out/lib/pi-re/fixture"
@@ -33,12 +36,94 @@ let
   reaAdb = pkgs.writeShellScript "pi-re-rea-adb" ''
     exec ${python} ${resources}/lib/pi-re/rea_adb.py "$@"
   '';
+  code = "${resources}/lib/pi-re";
+  # Reviewed RE domain skills, loaded for roots, workers and interactive subagents.
+  skills = map (name: "${code}/skills/${name}") [
+    "re-intake"
+    "android-static"
+    "android-runtime"
+    "web-protocol"
+    "native-analysis"
+    "finding-validation"
+    "adapter-build"
+    "re-browser"
+    "re-device"
+    "rea-analysis"
+  ];
+  # Lab helpers re-enter with the RE runtime and state, never a prompt.
+  helper = script: {
+    exec = [
+      python
+      "${code}/${script}"
+      "--config"
+      "{spec}"
+      "--state-dir"
+      "{state}"
+    ];
+  };
+  spec = base.profileSpec.explicit {
+    profile = "pi-re";
+    # RE's native MCP factory registers only its pinned session server.
+    mcp = true;
+    tools =
+      base.profileSpec.builtinTools
+      ++ base.profileSpec.webTools
+      ++ [
+        "re_subagent"
+        "research_subagent"
+        "research_subagent_message"
+      ]
+      ++ base.profileSpec.spawningTools;
+    # Explicit immutable root resources, never ambient coding extensions.
+    extensions = [
+      "${code}/flash-subagent.ts"
+      "${code}/research-subagent.ts"
+    ]
+    ++ base.commonExtensions;
+    instructions = [ "${code}/contract.md" ];
+    inherit skills;
+    child.skills = base.commonSkills ++ skills;
+    subcommands = {
+      doctor.handler = "doctor";
+      init.handler = "init";
+      rea.handler = "rea";
+      rea-mcp.handler = "rea";
+      android = helper "android.py";
+      lab = helper "lab.py";
+      browser = helper "browser.py";
+      # The runtime helper dispatches on its own subcommand name.
+      device = helper "runtime.py" // {
+        keepName = true;
+      };
+      frida = helper "runtime.py" // {
+        keepName = true;
+      };
+    };
+    help = [
+      "pi-re [Pi prompt/options]"
+      "pi-re init | doctor [--json]"
+      "pi-re rea <command> [args] (pinned REA analysis/network/runtime CLI)"
+      "pi-re android create|start|status|root|stop|reset [--json] [--visible]"
+      "pi-re device <agent-device command>"
+      "pi-re frida setup|status|stop|run [options]"
+      "pi-re lab start [--allow-host NAME] [--visible] | status | stop | check [--json]"
+      "pi-re browser read <approved documentation URL> [--json]"
+      "Pi options: --model, --provider, --thinking, --print, --mode text|json, --continue, --resume, --session <RE file>."
+      "Host mode is autonomous, not a sandbox; use owned/authorized targets."
+    ];
+    extra = {
+      # Restricted RE workers keep only built-in tools and domain skills.
+      workerTools = base.profileSpec.builtinTools;
+      rootSkills = base.commonSkills;
+      promptTemplates = [ "${code}/prompts" ];
+    };
+  };
   runtime = pkgs.writeText "pi-re-runtime.json" (
     builtins.toJSON {
-      inherit python;
+      inherit python spec;
       jdk = "${pkgs.jdk}";
-      inherit (base) pi commonExtensions commonSkills;
-      resources = "${resources}/lib/pi-re";
+      inherit (base) pi;
+      resources = code;
       reaSkill = "${resources}/lib/pi-re/upstream/reverse-engineer-anything";
       # Explicit, immutable root integrations; never load the coding profile's directory.
       webSearchExtension = "${base.directory}/web-search/index.ts";
@@ -49,7 +134,6 @@ let
         executable = "${pkgs.google-chrome}/bin/google-chrome-stable";
         daemonScript = "${chromeDevtools}/lib/chrome-devtools-mcp/node_modules/chrome-devtools-mcp/build/src/daemon/daemon.js";
       };
-      agentDir = ".pi/agent";
       android = setup.androidLab // {
         inherit (androidTools) sdkRoot;
         adb = "${androidTools.sdk}/bin/adb";

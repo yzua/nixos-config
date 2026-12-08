@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Launch the reviewed RE profile or its explicitly selected lab operations."""
+"""Launch the reviewed RE profile or its explicitly selected lab operations.
+
+RE keeps its own entry point: workers, the REA MCP transport and lab helpers
+re-enter this file under PI_RE_CONFIG, and RE children need private-session and
+loadout checks. Argument policy, session roots, child policy and subcommand
+dispatch come from the shared base launcher and the generated profile spec.
+"""
 
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -11,20 +18,17 @@ from pathlib import Path
 
 from initialize import initialize, read_object, reject_symlinks
 
-SKILLS = (
-    "re-intake",
-    "android-static",
-    "android-runtime",
-    "web-protocol",
-    "native-analysis",
-    "finding-validation",
-    "adapter-build",
-    "re-browser",
-    "re-device",
-    "rea-analysis",
-)
-VALUE_FLAGS = {"--model", "--provider", "--thinking", "--mode", "--session"}
-BOOL_FLAGS = {"--print", "-p", "--continue", "-c", "--resume", "-r", "--verbose"}
+
+def _base_launcher():
+    # Same relative layout in the source tree and the pi-re-resources output.
+    path = Path(__file__).resolve().parents[1] / "pi-base/launcher.py"
+    spec = importlib.util.spec_from_file_location("pi_base_launcher", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+base = _base_launcher()
 
 
 def paths(environment=None):
@@ -69,98 +73,37 @@ def child_sessions(locations, environment=None):
     locations["sessions"] = directory
 
 
-def checked_args(args, session_dir):
-    result = []
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg == "--":
-            return result + args[index:]
-        if not arg.startswith("-"):
-            result.append(arg)
-        elif arg in BOOL_FLAGS:
-            result.append(arg)
-        elif arg in VALUE_FLAGS:
-            index += 1
-            if index == len(args):
-                raise ValueError(f"Missing value for {arg}")
-            value = args[index]
-            if arg == "--mode" and value not in ("text", "json"):
-                raise ValueError("RE supports interactive/text/JSON mode, not RPC mode")
-            if arg == "--session":
-                candidate = Path(value).expanduser()
-                if candidate.is_symlink() or not candidate.is_file():
-                    raise ValueError("Select an existing RE session file")
-                candidate = candidate.resolve()
-                if not candidate.is_relative_to(session_dir.resolve()):
-                    raise ValueError("Foreign sessions cannot be opened in the RE profile")
-                value = str(candidate)
-            result.extend((arg, value))
-        else:
-            raise ValueError(f"Unsupported RE argument: {arg}; use -- before prompt text")
-        index += 1
-    return result
-
-
 def pi_arguments(config, locations, args):
-    resources = Path(config["resources"])
-    tools = ["read", "bash", "edit", "write"]
-    result = [
-        config["pi"],
-        "--no-approve",
-        "--no-context-files",
-        "--no-skills",
-        "--no-extensions",
-        "--no-prompt-templates",
-        "--no-themes",
-        "--offline",
-        "--session-dir",
-        str(locations["sessions"]),
-        "--append-system-prompt",
-        str(resources / "contract.md"),
-    ]
-    for skill in SKILLS:
-        path = resources / "skills" / skill
-        if not (path / "SKILL.md").is_file():
-            raise ValueError(f"Reviewed skill is missing: {skill}")
-        result.extend(("--skill", str(path)))
-    result.extend(("--prompt-template", str(resources / "prompts")))
-    if os.environ.get("PI_RE_CHILD") != "1":
-        for skill in config.get("commonSkills", []):
-            path = Path(skill)
-            if not path.is_absolute() or not (path / "SKILL.md").is_file():
+    spec = config["spec"]
+    child = os.environ.get("PI_RE_CHILD") == "1"
+    tools = list(spec["workerTools"])
+    result = base.load_arguments(spec, locations["sessions"])
+    for instructions in spec["instructions"]:
+        result.extend(("--append-system-prompt", str(instructions)))
+    for skill in map(Path, spec["skills"]):
+        if not (skill / "SKILL.md").is_file():
+            raise ValueError(f"Reviewed skill is missing: {skill.name}")
+        result.extend(("--skill", str(skill)))
+    for templates in spec["promptTemplates"]:
+        result.extend(("--prompt-template", str(templates)))
+    if not child:
+        for skill in map(Path, spec["rootSkills"]):
+            if not skill.is_absolute() or not (skill / "SKILL.md").is_file():
                 raise ValueError("An immutable base skill is missing")
-            result.extend(("--skill", str(path)))
-        tools.extend(
-            (
-                "ask_user_question",
-                "web_search",
-                "web_fetch",
-                "re_subagent",
-                "research_subagent",
-                "research_subagent_message",
-                "subagent",
-                "subagent_message",
-                "subagents_list",
-            )
-        )
-        # Explicit immutable root resources, never ambient coding extensions.
+            result.extend(("--skill", str(skill)))
+        tools = list(spec["tools"])
         # Base owns the common catalog. Restricted workers retain their exact loadouts.
-        for extension in (
-            resources / "flash-subagent.ts",
-            resources / "research-subagent.ts",
-            *(Path(path) for path in config["commonExtensions"]),
-        ):
+        for extension in map(Path, spec["extensions"]):
             if not extension.is_absolute() or not extension.is_file():
                 raise ValueError(f"Reviewed root extension is missing: {extension}")
             result.extend(("--extension", str(extension)))
-    if os.environ.get("PI_RE_CHILD") != "1" and config.get("reaSkill"):
+    if not child and config.get("reaSkill"):
         skill = Path(config["reaSkill"])
         if not skill.is_absolute() or not (skill / "SKILL.md").is_file():
             raise ValueError("Pinned upstream REA skill is missing")
         result.extend(("--skill", str(skill)))
         # Explicit built-ins override discovery suppression and old profile defaults.
-        extension = resources / "rea-mcp.mjs"
+        extension = Path(config["resources"]) / "rea-mcp.mjs"
         if not extension.is_file():
             raise ValueError("Managed REA MCP extension is missing")
         result.extend(
@@ -174,7 +117,7 @@ def pi_arguments(config, locations, args):
         tools.append("codemode")
     # Shared coding preferences cannot widen or remove the reviewed root/worker toolset.
     result.extend(("--tools", ",".join(tools)))
-    return result + checked_args(args, locations["sessions"])
+    return result + base.checked_args(args, locations["sessions"], spec)
 
 
 def validate_rea_mcp(config, locations):
@@ -236,60 +179,38 @@ def doctor(config, locations, as_json):
 def main():
     os.umask(0o077)  # Native transcripts and new private research/browser artifacts.
     config = json.loads(Path(os.environ["PI_RE_CONFIG"]).read_text())
+    spec = config["spec"]
     locations = paths()
-    config["agentDir"] = str(Path(os.environ["HOME"]) / config["agentDir"])
+    agent = Path(os.environ["HOME"]) / spec["agentDir"]
     child_sessions(locations)
     args = sys.argv[1:]
-    if args and args[0] in ("help", "--help", "-h"):
-        print(
-            "pi-re [Pi prompt/options]\n"
-            "pi-re init | doctor [--json]\n"
-            "pi-re rea <command> [args] (pinned REA analysis/network/runtime CLI)\n"
-            "pi-re android create|start|status|root|stop|reset [--json] [--visible]\n"
-            "pi-re device <agent-device command>\n"
-            "pi-re frida setup|status|stop|run [options]\n"
-            "pi-re lab start [--allow-host NAME] [--visible] | status | stop | check [--json]\n"
-            "pi-re browser read <approved documentation URL> [--json]\n"
-            "Pi options: --model, --provider, --thinking, --print, --mode text|json, "
-            "--continue, --resume, --session <RE file>.\n"
-            "Host mode is autonomous, not a sandbox; use owned/authorized targets."
-        )
-        return
-    if args and args[0] == "doctor":
+
+    def run_doctor(args):
         if args[1:] not in ([], ["--json"]):
             raise ValueError("doctor accepts only --json; it never installs or probes devices")
         doctor(config, locations, "--json" in args)
-        return
-    if args and args[0] == "init":
+
+    def run_init(args):
         if len(args) != 1:
             raise ValueError("init takes no arguments")
-        initialize(locations["legacy_agent"], locations["state"], Path(config["agentDir"]))
-        return
-    if args and args[0] in ("rea", "rea-mcp"):
+        initialize(locations["legacy_agent"], locations["state"], agent)
+
+    def run_rea(args):
         from rea import command as rea_command
 
         command, environment = rea_command(config, locations, args[1:], mcp=args[0] == "rea-mcp")
         os.execve(command[0], command, environment)
-    if args and args[0] in ("android", "device", "frida", "lab", "browser"):
-        script = {"android": "android.py", "lab": "lab.py", "browser": "browser.py"}.get(
-            args[0], "runtime.py"
-        )
-        command = args[1:] if args[0] in ("android", "lab", "browser") else args
-        os.execv(
-            config["python"],
-            [
-                config["python"],
-                str(Path(__file__).parent / script),
-                "--config",
-                os.environ["PI_RE_CONFIG"],
-                "--state-dir",
-                str(locations["state"]),
-                *command,
-            ],
-        )
+
+    if base.subcommand(
+        spec,
+        args,
+        {"spec": os.environ["PI_RE_CONFIG"], "state": locations["state"]},
+        {"doctor": run_doctor, "init": run_init, "rea": run_rea},
+    ):
+        return
     # Validate user flags and all resources before initializing or starting a provider.
     command = pi_arguments(config, locations, args)
-    if Path(config["agentDir"]) != locations["agent"]:
+    if agent != locations["agent"]:
         raise ValueError("The shared agent directory must match the caller's canonical Pi path")
     # The legacy-profile migration runs once; later launches skip it and its lock.
     if not (locations["state"] / "shared-config-v1.json").is_file():
@@ -299,23 +220,10 @@ def main():
     locations["sessions"].mkdir(parents=True, exist_ok=True, mode=0o700)
     if locations["sessions"].is_symlink():
         raise ValueError("RE sessions must not be a symlink")
-    os.environ["PI_PROFILE"] = "pi-re"
-    os.environ["PI_BASE_CHILD_POLICY"] = json.dumps(
-        {
-            "profile": "pi-re",
-            "pi": config["pi"],
-            "agentDir": str(locations["agent"]),
-            "sessions": str(locations["state"] / "interactive-subagents/sessions"),
-            "instructions": [str(Path(config["resources"]) / "contract.md")],
-            "skills": config.get("commonSkills", [])
-            + [str(Path(config["resources"]) / "skills" / skill) for skill in SKILLS],
-            "extensions": config["commonExtensions"],
-        }
-    )
-    os.environ["PI_CODING_AGENT_DIR"] = str(locations["agent"])
+    os.environ.update(base.root_identity(spec, locations["agent"], locations["state"].parent))
     os.environ["PI_CODING_AGENT_SESSION_DIR"] = str(locations["sessions"])
     os.environ["PI_OFFLINE"] = "1"
-    os.execv(config["pi"], command)
+    os.execv(spec["pi"], command)
 
 
 if __name__ == "__main__":

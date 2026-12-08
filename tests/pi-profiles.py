@@ -12,7 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
-from pi_test_support import isolated_environment, require_pi, require_web_fetch_dependencies
+from pi_test_support import (
+    isolated_environment,
+    profile_spec,
+    re_spec,
+    require_pi,
+    require_web_fetch_dependencies,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "home-manager/modules/ai/pi-base"
@@ -33,7 +39,7 @@ re = load("reviewed_launcher", RE / "launcher.py")
 
 class ProfilePolicy(unittest.TestCase):
     def test_coding_retains_native_argv_and_deliberate_directory_overrides(self):
-        config = {"profile": "pi-coding", "pi": "/pinned/pi", "agentDir": "/home/caller/.pi/agent"}
+        config = profile_spec("pi-coding", agent_dir="/home/caller/.pi/agent")
         args = [
             "--approve",
             "--extension",
@@ -50,7 +56,7 @@ class ProfilePolicy(unittest.TestCase):
         self.assertEqual(env["PI_CODING_AGENT_DIR"], "/explicit-role")
 
     def test_transition_from_re_clears_domain_and_session_identity(self):
-        config = {"profile": "pi-coding", "agentDir": "/home/caller/.pi/agent"}
+        config = profile_spec("pi-coding", agent_dir="/home/caller/.pi/agent")
         env = {
             "HOME": "/home/caller",
             "PI_PROFILE": "pi-re",
@@ -86,12 +92,41 @@ class ProfilePolicy(unittest.TestCase):
             self.assertFalse(any(re_sessions.iterdir()))
 
     def test_home_session_and_resource_overrides_are_guarded(self):
+        spec = profile_spec("pi-home")
         for flag in ("--extension", "--skill", "--session-dir", "--approve", "--system-prompt"):
             with self.assertRaises(ValueError):
-                base.checked_args([flag, "/foreign"], Path("/own/sessions"))
+                base.checked_args([flag, "/foreign"], Path("/own/sessions"), spec)
         self.assertEqual(
-            base.checked_args(["--", "--extension"], Path("/own")), ["--", "--extension"]
+            base.checked_args(["--", "--extension"], Path("/own"), spec), ["--", "--extension"]
         )
+
+    def test_explicit_roots_export_the_spec_child_policy_and_dispatch_declared_subcommands(self):
+        spec = profile_spec(
+            "pi-home",
+            sessions="/state/pi-home/sessions",
+            instructions=["/store/AGENTS.md"],
+            skills=["/store/skill"],
+            extensions=["/store/common.ts"],
+            subcommands={"tv": {"exec": ["/store/python3", "/store/tv.py", "{spec}"]}},
+        )
+        env = base.profile_environment(
+            dict(spec, agentDir="/home/caller/.pi/agent"),
+            {"HOME": "/home/caller", "XDG_STATE_HOME": "/state", "PI_RE_CHILD": "1"},
+        )
+        self.assertNotIn("PI_RE_CHILD", env)
+        self.assertEqual(env["PI_PROFILE"], "pi-home")
+        policy = json.loads(env["PI_BASE_CHILD_POLICY"])
+        self.assertEqual(policy["sessions"], "/state/pi-home/interactive-subagents/sessions")
+        self.assertEqual(policy["agentDir"], "/home/caller/.pi/agent")
+        for key in ("instructions", "skills", "extensions", "tools", "flags", "scrubEnv"):
+            self.assertEqual(policy[key], spec["child"][key])
+        with patch("os.execv", side_effect=SystemExit) as execv, self.assertRaises(SystemExit):
+            base.subcommand(spec, ["tv", "status"], {"spec": "/spec.json", "state": "/s"})
+        execv.assert_called_once_with(
+            "/store/python3", ["/store/python3", "/store/tv.py", "/spec.json", "status"]
+        )
+        self.assertFalse(base.subcommand(spec, ["status"], {}))
+        self.assertFalse(base.subcommand(profile_spec("pi-coding"), ["--help"], {}))
 
 
 class NativeBase(unittest.TestCase):
@@ -257,44 +292,37 @@ export default function(pi) {
     ):
         sessions = self.root / "state" / profile / "sessions"
         sessions.mkdir(parents=True, exist_ok=True)
-        config = {
-            "pi": self.pi,
-            "profile": profile,
-            "agentDir": str(self.agent),
-            "sessions": str(sessions),
-            "commonExtensions": self.common,
-            "instructions": [str(self.instructions)],
-            "skills": [str(self.chrome)]
-            + (
-                [str(ROOT / "home-manager/modules/ai/pi-home/skills/samsung-tv")]
-                if profile == "pi-home"
-                else []
-            ),
-        }
         if profile == "pi-re":
-            config.update(resources=str(RE), commonSkills=[str(self.chrome)])
+            spec = re_spec(RE, self.common, pi=self.pi, common_skills=[self.chrome])
+            # The reviewed contract is replaced so workers see the shared fixture base.
+            spec["child"]["instructions"] = [str(self.instructions)]
             locations = {"sessions": sessions}
             with patch.dict("os.environ", {"PI_RE_CHILD": "1" if child else "0"}):
-                command = re.pi_arguments(config, locations, [])
+                command = re.pi_arguments({"spec": spec, "resources": str(RE)}, locations, [])
         else:
+            spec = profile_spec(
+                profile,
+                pi=self.pi,
+                sessions=str(sessions),
+                extensions=self.common,
+                instructions=[str(self.instructions)],
+                skills=[str(self.chrome)]
+                + (
+                    [str(ROOT / "home-manager/modules/ai/pi-home/skills/samsung-tv")]
+                    if profile == "pi-home"
+                    else []
+                ),
+            )
             native = (
                 ["--no-approve", "--no-context-files", "--no-mcp", "--session-dir", str(sessions)]
                 if profile == "pi-coding"
                 else []
             )
-            command = base.pi_arguments(config, native)
+            command = base.pi_arguments(spec, native)
         env = dict(self.env, PI_CODING_AGENT_DIR=str(self.agent), PI_PROFILE=profile)
         if profile != "pi-coding":
             env["PI_BASE_CHILD_POLICY"] = json.dumps(
-                {
-                    "profile": profile,
-                    "pi": self.pi,
-                    "agentDir": str(self.agent),
-                    "sessions": str(sessions.parent / "interactive-subagents/sessions"),
-                    "instructions": [str(self.instructions)],
-                    "skills": config["skills"],
-                    "extensions": self.common,
-                }
+                base.child_policy(spec, self.agent, self.root / "state")
             )
         if child:
             env["PI_RE_CHILD"] = "1"
