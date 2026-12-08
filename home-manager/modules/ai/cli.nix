@@ -51,7 +51,6 @@ in
 
   home.packages = with aiPackages; [
     codexCli
-    (pkgs.callPackage ../../../packages/free-pi-cli { })
     herdr
     officecli
     opencodeCli
