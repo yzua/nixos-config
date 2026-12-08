@@ -11,6 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Codex and Pi read ~/.agents/skills directly; Claude Code gets installer-owned links.
+AGENTS = ["claude-code", "codex", "pi"]
 UI_SEARCH_COMMAND = 'python "${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max/scripts/search.py"'
 
 
@@ -51,9 +53,24 @@ def prepare(manifest, output):
     (output / "manifest.json").write_text(json.dumps(prepared, indent=2) + "\n")
 
 
+def managed_skills():
+    """Names skills.sh recorded as installed from this module's staging directories."""
+    state = os.environ.get("XDG_STATE_HOME")
+    lock = Path(state) / "skills" if state else Path.home() / ".agents"
+    try:
+        entries = json.loads((lock / ".skill-lock.json").read_text())["skills"]
+    except (OSError, ValueError, KeyError):
+        return set()
+    return {
+        name
+        for name, entry in entries.items()
+        if Path(entry.get("source", "")).parent.name.startswith("agent-skills-")
+    }
+
+
 def install(bundle, cli):
     if "DRY_RUN" in os.environ:
-        print("Would sync prepared pinned skills.sh sources for all agents")
+        print("Would sync prepared pinned skills.sh sources for " + ", ".join(AGENTS))
         return
     sources = json.loads((bundle / "manifest.json").read_text())
     if not isinstance(sources, list) or not sources:
@@ -77,12 +94,19 @@ def install(bundle, cli):
             # the installed copies read-only. Do not change the immutable bundle.
             for entry in [target, *target.rglob("*")]:
                 entry.chmod(entry.stat().st_mode | stat.S_IWUSR)
-            staged.append((target, source["skill"]))
-        for path, skill in staged:
+            skills = source["skill"]
+            staged.append((target, [skills] if isinstance(skills, str) else list(skills)))
+        for path, skills in staged:
             subprocess.run(
-                [str(cli), "add", str(path), "--global", "--agent", "*", "--skill", skill, "--yes"],
+                [str(cli), "add", str(path), "--global", "--agent", *AGENTS]
+                + ["--skill", *skills, "--yes"],
                 check=True,
             )
+    wanted = {skill for _, skills in staged for skill in skills}
+    if "*" not in wanted:
+        retired = sorted(managed_skills() - wanted)
+        if retired:
+            subprocess.run([str(cli), "remove", "--global", *retired, "--yes"], check=True)
     # Local global installs do not refresh skills.sh's remote lock entries.
     # The prepared manifest and Nix source hashes are authoritative provenance.
 

@@ -67,6 +67,30 @@ in
     }) base.extensionNames
   );
 
+  # Pi has no session retention; prune files untouched for 90 days, then empty folders.
+  systemd.user.services.pi-session-retention = {
+    Unit.Description = "Remove Pi session files older than 90 days";
+    Service = {
+      Type = "oneshot";
+      ExecStart = pkgs.writeShellScript "pi-session-retention" ''
+        for sessions in ${lib.escapeShellArg agentDir}/sessions \
+          ${lib.escapeShellArg config.xdg.stateHome}/pi-{base,home,re}/sessions; do
+          [ -d "$sessions" ] || continue
+          ${pkgs.findutils}/bin/find "$sessions" -mindepth 1 -type f -mtime +90 -delete
+          ${pkgs.findutils}/bin/find "$sessions" -mindepth 1 -type d -empty -delete
+        done
+      '';
+    };
+  };
+  systemd.user.timers.pi-session-retention = {
+    Unit.Description = "Weekly Pi session retention";
+    Timer = {
+      OnCalendar = "weekly";
+      Persistent = true;
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
+
   home.activation.initializePi = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     if [ -v DRY_RUN ]; then
       echo "Would initialize shared writable Pi settings and models"

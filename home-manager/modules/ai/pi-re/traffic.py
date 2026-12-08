@@ -20,7 +20,8 @@ from pathlib import Path
 from android import Backend as ProcessBackend
 from android import LabError, safe_path
 
-VERSION = "12.2.3"
+# Nix supplies the exact binary; only the addon API series is checked here.
+VERSION = "12"
 START_SECONDS = 15
 STOP_SECONDS = 5
 
@@ -378,8 +379,8 @@ class Traffic:
             if not self.backend.port_free(self.port):
                 raise LabError("Traffic proxy port already occupied; refusing foreign listener")
             code, output = self.tool("mitmdump", ["--version"])
-            if code or not re.search(rf"(?m)^Mitmproxy:\s*{re.escape(VERSION)}\s*$", output):
-                raise LabError(f"Only pinned mitmdump {VERSION} is supported")
+            if code or not re.search(rf"(?m)^Mitmproxy:\s*{VERSION}\.[\d.]+\s*$", output):
+                raise LabError(f"Only mitmdump {VERSION}.x is supported")
             owner = self.owner(create=True)
             run = self.root / ("run-" + uuid.uuid4().hex)
             run.mkdir(mode=0o700)

@@ -165,7 +165,10 @@ class SkillsTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         args = calls[0]["args"]
         self.assertEqual(args[0], "add")
-        self.assertEqual(args[2:], ["--global", "--agent", "*", "--skill", "*", "--yes"])
+        self.assertEqual(
+            args[2:],
+            ["--global", "--agent", "claude-code", "codex", "pi", "--skill", "*", "--yes"],
+        )
         self.assertFalse(Path(args[1]).exists(), "Staging directory must be cleaned")
         self.assertEqual(skill.stat().st_mode & 0o777, 0o444)
 
@@ -251,6 +254,17 @@ class SkillsTests(unittest.TestCase):
         claude = self.home / ".claude/skills/fixture"
         self.assertTrue(claude.is_symlink())
         self.assertEqual(claude.resolve(), installed.parent)
+        self.assertEqual(unrelated.read_text(), "User-owned instructions.")
+        self.assertFalse((self.home / ".cursor").exists(), "Only the named agents get links")
+        # Dropping a skill from the manifest removes the copy this module installed.
+        manifest = self.bundle / "manifest.json"
+        entries = json.loads(manifest.read_text())
+        manifest.chmod(0o644)
+        manifest.write_text(json.dumps([e for e in entries if e["skill"] == "skill-audit"]))
+        result = self.run_script("install", self.bundle, cli, **environment)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(installed.exists())
+        self.assertFalse(claude.is_symlink())
         self.assertEqual(unrelated.read_text(), "User-owned instructions.")
         audit_script = self.home / ".agents/skills/skill-audit/scripts/inventory.py"
         self.assertEqual(

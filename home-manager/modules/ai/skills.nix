@@ -15,7 +15,21 @@ let
       rev = "c55ee46073ed923f86ce59a5eb3b6d895095d1b7";
       hash = "sha256-L3CpIT2DeI+fUFl9fcygojtQo2DzEen69rMD1XqR1vM=";
       subdir = "";
-      skill = "*";
+      skill = [
+        "code-review"
+        "codebase-design"
+        "diagnosing-bugs"
+        "domain-modeling"
+        "grilling"
+        "handoff"
+        "pr"
+        "prototype"
+        "research"
+        "resolving-merge-conflicts"
+        "tdd"
+        "wizard"
+        "writing-for-agents"
+      ];
     }
     (import ./pi-base/chrome-skill.nix { inherit pkgs; }).source
     {
@@ -35,23 +49,32 @@ let
       skill = "ub-mode";
     }
     {
-      owner = "iOfficeAI";
-      repo = "OfficeCLI";
-      rev = "ffa8a0afbe2e9686abd636368e3da38c50f22131";
-      hash = "sha256-p+jwcgtRQJKSVWPxBO8F92xIAlLlDZxZ4fLwzJiZwZU=";
-      subdir = "";
-      skill = "officecli";
-    }
-    {
       owner = "nextlevelbuilder";
       repo = "ui-ux-pro-max-skill";
       rev = "477bcb28c9812b385cb51a4605ddf30d7b2266e2";
       hash = "sha256-vh9T4eqvexVzF9NqsASvTHrA43JSUkuEVQU17mERMSU=";
       subdir = "/.claude/skills";
-      skill = "*";
+      skill = [
+        "ui-ux-pro-max"
+        # app-design routes token and Tailwind/shadcn work to these two.
+        "design-system"
+        "ui-styling"
+      ];
       repairUiSearch = true;
     }
   ];
+  officecliRev = "ffa8a0afbe2e9686abd636368e3da38c50f22131";
+  # The repository root is the skill; install its instructions, not the 90 MB of sources.
+  officecliSkill = pkgs.runCommand "officecli-skill" { } ''
+    install -Dm644 ${
+      pkgs.fetchFromGitHub {
+        owner = "iOfficeAI";
+        repo = "OfficeCLI";
+        rev = officecliRev;
+        hash = "sha256-p+jwcgtRQJKSVWPxBO8F92xIAlLlDZxZ4fLwzJiZwZU=";
+      }
+    }/SKILL.md "$out/SKILL.md"
+  '';
   sourceManifest = pkgs.writeText "agent-skills-sources.json" (
     builtins.toJSON (
       (map (source: {
@@ -72,6 +95,11 @@ let
       ++ [
         (import ./impeccable-skill.nix { inherit pkgs; })
         {
+          path = officecliSkill;
+          url = "https://github.com/iOfficeAI/OfficeCLI/tree/${officecliRev}";
+          skill = "officecli";
+        }
+        {
           path = ./skills/app-design;
           url = "repo:home-manager/modules/ai/skills/app-design";
           skill = "app-design";
@@ -91,7 +119,7 @@ in
 {
   # Home Manager removes its old skill links during linkGeneration. Remote
   # fetching and text repair have already succeeded in the preview build.
-  # skills.sh retains its mutable copies, all-agent discovery, and link policy.
+  # skills.sh retains its mutable copies and link policy; skills dropped here are removed.
   home.activation.installAgentSkills = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     ${lib.getExe pkgs.python3} -B ${./skills.py} install \
       ${lib.escapeShellArg (toString preparedSkills)} ${lib.escapeShellArg (lib.getExe aiPackages.skills)}

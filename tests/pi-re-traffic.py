@@ -275,11 +275,11 @@ class TrafficTests(unittest.TestCase):
         self.assertFalse(self.backend.processes)
 
     def test_wrong_version_and_invalid_trust_fail_without_launch(self):
-        self.backend.version = "Mitmproxy: 12.2.4\n"
-        with self.assertRaisesRegex(traffic.LabError, "12.2.3"):
+        self.backend.version = "Mitmproxy: 13.0.0\n"
+        with self.assertRaisesRegex(traffic.LabError, "12.x"):
             self.start()
         self.assertFalse(self.backend.spawns)
-        self.backend.version = "Mitmproxy: 12.2.3\n"
+        self.backend.version = "Mitmproxy: 12.3.1\n"
         self.backend.openssl_code = 1
         with self.assertRaisesRegex(traffic.LabError, "certificate bundle") as caught:
             self.start()

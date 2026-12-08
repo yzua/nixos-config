@@ -10,7 +10,11 @@ let
   instructions = pkgs.writeText "pi-home-instructions.md" (
     builtins.readFile base.instructions + "\n" + builtins.readFile ./AGENTS.md
   );
-  tvPython = pkgs.python3.withPackages (ps: [ ps.samsungtvws ]);
+  # nixpkgs' samsungtvws omits yarl, which its aiohttp transport imports.
+  tvPython = pkgs.python3.withPackages (ps: [
+    ps.samsungtvws
+    ps.yarl
+  ]);
   tvConfig = pkgs.writeText "pi-home-tv.json" (builtins.toJSON setup.pi.home.samsung);
   runtime = pkgs.writeText "pi-home-runtime.json" (
     builtins.toJSON {

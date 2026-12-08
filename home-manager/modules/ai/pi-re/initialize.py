@@ -243,10 +243,8 @@ def initialize(agent_dir, state_dir, source_dir):
         if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
             raise ValueError("Initialization lock must be a regular file")
         os.fchmod(lock.fileno(), 0o600)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ValueError("Another RE initialization holds the lock") from error
+        # Every launch runs this check; parallel launches wait their turn rather than fail.
+        fcntl.flock(lock, fcntl.LOCK_EX)
         marker = state_dir / "shared-config-v1.json"
         regular(marker)
         # Normal launches validate paths, not credential contents concurrently being refreshed.

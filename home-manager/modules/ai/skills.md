@@ -46,8 +46,10 @@ Run `python3 -B tests/skill-audit.py` for offline inventory regressions.
 Installed skills remain writable and owned by skills.sh, not Home Manager.
 Before installation, the complete prepared bundle is staged into temporary
 writable directories because skills.sh preserves source permissions. Its
-`--global --agent '*'` discovery and destination/link policy are unchanged;
-unrelated installed skills are not retired by this module. With skills.sh 1.7.2,
+`skills.nix` names every installed skill; upstream collections are not installed
+wholesale. Installation targets Claude Code, Codex and Pi only. A skill removed from
+`skills.nix` is uninstalled on the next activation if skills.sh recorded it as
+installed by this module; skills you added yourself are left alone. With skills.sh 1.7.2,
 Pi uses the shared `~/.agents/skills` directory directly (supported by Pi 1.1.0);
 other agents such as Claude still receive installer-owned symlinks. Pi's explicit-load
 Base/Home/RE profiles also select the pinned Chrome skill directory directly, including

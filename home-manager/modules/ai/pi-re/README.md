@@ -210,7 +210,7 @@ caller-selected paths, not automatically released to the model.
 All 173 non-installer primary/alias CLI routes are enabled, including saved
 HAR/native mitmproxy inspection, browser/Electron/process scenarios, Android
 resource decoding, artifact extraction and reconstruction comparisons. Existing
-pinned mitmdump 12.2.3, Apktool, Chrome, GNU objdump, TShark/capinfos 4.6.9 and
+flake-pinned mitmdump, Apktool, Chrome, GNU objdump, TShark/capinfos and
 NixOS resource-limit paths are supplied
 explicitly. The ADB transport filters enumeration and binds every operation to
 the setup-selected running owned/rooted emulator while holding its lifecycle lock;
@@ -222,15 +222,6 @@ excluded; Nix owns maintenance. Roots use managed MCP; children remain CLI-only.
 Runtime scenarios can execute code/send requests and are not sandboxes. Passive
 browser CDP observation requires an explicit dedicated debugging endpoint; a
 Chrome executable alone does not imply an already-running approved browser.
-
-6.8 adds retained function summaries, resumable decompilation exports, function
-matching, native exports, byte entropy, IL2CPP/Python/BEAM/model/GPU inspection and
-Godot/PyInstaller/Node SEA artifact readers. Existing SQLite, Go/Rust, Flutter/Dart,
-Electron fuses, Harmony graphs and Ghidra byte search remain available. JavaScript
-analysis accepts exact source selection; retained compact/page views preserve
-complete Evidence without repeating analysis. Saved SAZ/qlog and PCAP/PCAPNG
-inspection complement HAR/mitmproxy. These are bounded evidence workflows, not
-claims of complete source recovery or runtime equivalence.
 
 Some command routes remain capability-dependent: IDA/Hopper/JEB need licensed
 installations, firmware needs Binwalk/Unblob plus extractors, ELF layout/core
@@ -303,13 +294,6 @@ preserve original hashes and verify no new Ghidra runtime directories remain.
 This establishes these fixture paths, not blanket support for arbitrary apps.
 The installed loader additionally executes the Pi Bash tool and pinned REA
 version check with an empty ambient tool PATH.
-
-A live agent trial naturally loaded the reviewed skills, recovered both native
-functions and their caller relationship, and correctly qualified the global's
-initial value rather than claiming an invariant. It also made/corrected shell
-and JSON-shape mistakes and used three native invocations against a requested
-two-query budget. This is successful discovery/analysis evidence, not strict
-budget-accounting qualification; host-mode safeguards remain behavioral.
 
 ## Owned rooted emulator
 
@@ -435,10 +419,6 @@ checks checkout resources with an explicitly supplied Pi executable.
 UI/static/native/Java/traffic qualification. It has INTERNET permission, a narrowly
 selected owned HTTPS fixture URL, and no custom TLS trust manager or accounts. Its
 short-lived signing key stays in a temporary directory, never Git/store outputs.
-Recorded live coverage includes **two cold owned-fixture checks** and **two fresh
-agent trials covering natural-language and explicit UI workflows**, all passing.
-These results cover the owned UI → Java hook → HTTPS capture path, not arbitrary
-apps or completed negative/adversarial and broader capability packs. Doctor's
-qualification labels are coverage notes under the [contract](contract.md#interfaces),
-not a blanket block on in-scope analysis. Activation does not create, boot, root,
-instrument or reset a device.
+Doctor's qualification labels are coverage notes under the
+[contract](contract.md#interfaces), not a block on in-scope analysis. Activation
+does not create, boot, root, instrument or reset a device.

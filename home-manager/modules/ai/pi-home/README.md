@@ -40,7 +40,7 @@ LAN UPnP RenderingControl endpoint on port 9197, restricted to GetVolume/SetVolu
 it authenticates the WebSocket first, sets at most once and verifies numeric read-back.
 Reads need no pairing. Preserve mute/playback; volume 100 is maximum and requires
 explicit confirmation. No hostname discovery, arbitrary SOAP or automatic retry is exposed.
-Actions require both a saved pairing and `--execute`. This flag records CLI intent;
+The `--execute` flag records CLI intent;
 it is not an OS permission boundary. The assistant's skill requires a current user
 request. Pairing may show an Allow prompt; the user approves it directly. Existing
 `${XDG_STATE_HOME:-$HOME/.local/state}/samsung-tv-remote/token` is reused, stays private,

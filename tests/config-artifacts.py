@@ -725,7 +725,9 @@ in (import (root + "/home-manager/modules/ai/skills.nix") { inherit lib pkgs aiP
             self.assertEqual(arguments[0], "add")
             self.assertFalse(Path(arguments[1]).exists(), "Writable staging must be cleaned")
             self.assertEqual(
-                arguments[2:], ["--global", "--agent", "*", "--skill", "fixture", "--yes"]
+                arguments[2:],
+                ["--global", "--agent", "claude-code", "codex", "pi"]
+                + ["--skill", "fixture", "--yes"],
             )
 
 
