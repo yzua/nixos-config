@@ -50,111 +50,6 @@ def evaluate(expression, environment):
     return json.loads(result.stdout)
 
 
-class WritableSettings(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="vscode-settings-test-")
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-        self.target = self.root / "config/Code/User/settings.json"
-        self.backups = self.root / "state/nixos"
-        self.baseline = self.root / "baseline.json"
-        self.baseline.write_text('{"fixture": true}\n')
-        self.script = evaluate(
-            """
-  lib = flake.inputs.nixpkgs.lib;
-  settings = import (root + "/home-manager/modules/vscode") {
-    setup.desktop.editorSettings = {};
-    config.xdg = {
-      configHome = builtins.getEnv "CONFIG_TEST_HOME";
-      stateHome = builtins.getEnv "CONFIG_TEST_STATE";
-    };
-    lib = lib // { hm.dag.entryAfter = _: data: { inherit data; }; };
-    pkgs.formats.json = _: { generate = _: _: builtins.getEnv "CONFIG_TEST_BASELINE"; };
-  };
-in settings.home.activation.vscodeWritableSettings.data
-""",
-            {
-                "CONFIG_TEST_HOME": str(self.root / "config"),
-                "CONFIG_TEST_STATE": str(self.root / "state"),
-                "CONFIG_TEST_BASELINE": str(self.baseline),
-            },
-        )
-
-    def run_activation(self, **environment):
-        env = {key: value for key, value in os.environ.items() if key != "DRY_RUN"}
-        env.update(environment)
-        return subprocess.run(
-            ["bash", "-e", "-c", self.script], env=env, capture_output=True, text=True, timeout=10
-        )
-
-    def existing(self, content="user-edited\n"):
-        self.target.parent.mkdir(parents=True)
-        self.target.write_text(content)
-
-    def test_first_install_is_regular_private_file(self):
-        result = self.run_activation()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(self.target.is_symlink())
-        self.assertEqual(self.target.read_bytes(), self.baseline.read_bytes())
-        self.assertEqual(self.target.stat().st_mode & 0o777, 0o600)
-        self.assertFalse(self.backups.exists())
-
-    def test_identical_baseline_does_not_replace_or_back_up(self):
-        self.existing(self.baseline.read_text())
-        before = self.target.stat()
-        result = self.run_activation()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.target.stat().st_ino, before.st_ino)
-        self.assertEqual(self.target.stat().st_mtime_ns, before.st_mtime_ns)
-        self.assertFalse(self.backups.exists())
-
-    def test_modified_settings_are_backed_up_and_reset(self):
-        self.existing()
-        result = self.run_activation()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        backups = list(self.backups.glob("vscode-settings.*/settings.json"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(), "user-edited\n")
-        self.assertEqual(self.target.read_bytes(), self.baseline.read_bytes())
-
-    def test_unsafe_targets_are_refused_without_mutation(self):
-        self.target.parent.mkdir(parents=True)
-        for kind in ("symlink", "directory"):
-            with self.subTest(kind=kind):
-                if kind == "symlink":
-                    self.target.symlink_to(self.baseline)
-                else:
-                    self.target.mkdir()
-                before = self.baseline.read_bytes()
-                result = self.run_activation()
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("not a regular file", result.stderr)
-                self.assertEqual(self.baseline.read_bytes(), before)
-                self.assertFalse(self.backups.exists())
-                if kind == "symlink":
-                    self.target.unlink()
-                else:
-                    self.target.rmdir()
-
-    def test_dry_run_never_writes_or_creates_directories(self):
-        result = self.run_activation(DRY_RUN="1")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Would install writable", result.stdout)
-        self.assertFalse(self.target.parent.exists())
-        self.assertFalse(self.backups.exists())
-
-    def test_replacement_failure_keeps_existing_settings(self):
-        self.existing()
-        bindir = self.root / "bin"
-        bindir.mkdir()
-        failure = bindir / "mv"
-        failure.write_text("#!/usr/bin/env bash\nexit 1\n")
-        failure.chmod(0o755)
-        result = self.run_activation(PATH=f"{bindir}:{os.environ['PATH']}")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.target.read_text(), "user-edited\n")
-
-
 class GitHooks(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="git-hooks-test-")
@@ -539,17 +434,26 @@ in (import (root + "/home-manager/modules/desktop/gnome.nix") { inherit lib pkgs
 
 class ClaudeSettings(unittest.TestCase):
     def test_activation_registers_herdr_for_fresh_and_existing_settings(self):
-        activation = evaluate(
+        module = evaluate(
             """
   packages = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
   pkgs = packages // { writeText = builtins.toFile; };
-  lib = packages.lib // { hm.dag.entryAfter = _: script: script; };
+  lib = packages.lib // { hm.dag.entryAfter = after: data: { inherit after data; }; };
   aiPackages = flake.inputs.llm-agents.packages.${builtins.currentSystem};
-in (import (root + "/home-manager/modules/ai/claude-code.nix") { inherit pkgs lib aiPackages; })
-  .home.activation.seedClaudeSettings
+  config.home.homeDirectory = "/fixture-home";
+  claude = import (root + "/home-manager/modules/ai/claude-code.nix") {
+    inherit pkgs lib aiPackages config;
+  };
+in {
+  hook = claude.home.activation.installClaudeHerdrHook;
+  seed = claude.home.writableFiles.claude-settings.source;
+}
 """,
             {},
         )
+        # The shared writable-file activation seeds first; tests/writable-files.py covers it.
+        self.assertEqual(module["hook"]["after"], ["writableFiles"])
+        activation = module["hook"]["data"]
         with tempfile.TemporaryDirectory(prefix="claude-herdr-test-") as directory:
             settings = Path(directory) / ".claude/settings.json"
             settings.parent.mkdir()
@@ -557,7 +461,9 @@ in (import (root + "/home-manager/modules/ai/claude-code.nix") { inherit pkgs li
             other_hook = {"hooks": [{"type": "command", "command": "echo user-hook"}]}
             for existing in (False, True):
                 with self.subTest(existing=existing):
-                    if existing:
+                    if not existing:
+                        shutil.copyfile(module["seed"], settings)
+                    else:
                         settings.write_text(
                             json.dumps(
                                 {

@@ -1,6 +1,11 @@
 # User-level gaming apps, overlays, and opt-in Proton fullscreen mouse capture.
 
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   slssteam = pkgs.callPackage ../../packages/slssteam { };
@@ -18,22 +23,24 @@ let
   '';
 in
 {
+  imports = [ ./writable-files.nix ];
+
   programs.mangohud.enable = true;
 
-  # ACCELA updates game-specific entries, so seed a writable config rather than
-  # linking it into the read-only store. Never replace an existing user config.
-  home.activation.seedGamingConfigs = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    config_dir="''${XDG_CONFIG_HOME:-$HOME/.config}/SLSsteam"
-    if [[ ! -e "$config_dir/config.yaml" && ! -L "$config_dir/config.yaml" ]]; then
-      run mkdir -p "$config_dir"
-      run install -m 600 ${slssteam}/share/SLSsteam/config.yaml "$config_dir/config.yaml"
-    fi
-    accela_config="''${XDG_CONFIG_HOME:-$HOME/.config}/Tachibana Labs/ACCELA.conf"
-    if [[ ! -e "$accela_config" && ! -L "$accela_config" ]]; then
-      run mkdir -p "$(dirname "$accela_config")"
-      run install -m 600 ${accelaConfig} "$accela_config"
-    fi
-  '';
+  # ACCELA updates game-specific entries, so seed writable configs rather than
+  # linking them into the read-only store. Never replace an existing user config.
+  home.writableFiles = {
+    slssteam-config = {
+      target = "${config.xdg.configHome}/SLSsteam/config.yaml";
+      source = "${slssteam}/share/SLSsteam/config.yaml";
+      policy = "seed-once";
+    };
+    accela-config = {
+      target = "${config.xdg.configHome}/Tachibana Labs/ACCELA.conf";
+      source = accelaConfig;
+      policy = "seed-once";
+    };
+  };
 
   xdg.mimeApps.defaultApplications."x-scheme-handler/accela" = [ "accela.desktop" ];
   xdg.mimeApps.associations.added."x-scheme-handler/accela" = [ "accela.desktop" ];
