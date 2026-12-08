@@ -76,17 +76,17 @@ just home-preview   # build and review changes
 just home-switch    # apply the reviewed build, without sudo
 ```
 
-The desktop's [headset playback tuning](docs/audio.md) starts EasyEffects at login
+The desktop's headset playback tuning (`docs/audio.md`) starts EasyEffects at login
 with a reversible EQ preset; microphone processing is unchanged.
-[Peripheral controls](docs/peripherals.md) cover mouse settings, scoped RGB tools,
+Peripheral controls (`docs/peripherals.md`) cover mouse settings, scoped RGB tools,
 automatic white-light restoration, and cooler telemetry without fan/pump-speed changes.
-[Steam and custom Proton runners](docs/steam.md) covers per-game GE-Proton and
+Steam and custom Proton runners (`docs/steam.md`) covers per-game GE-Proton and
 Proton-CachyOS selection and the existing GameMode/MangoHud launch options.
-[Enter The Wired](docs/enter-the-wired.md) covers the pinned ACCELA/SLSsteam
+Enter The Wired (`docs/enter-the-wired.md`) covers the pinned ACCELA/SLSsteam
 packages, writable settings, Steam compatibility checks, and removal.
-[TV game streaming](docs/game-streaming.md) covers Moonlight, DualSense input, and
+TV game streaming (`docs/game-streaming.md`) covers Moonlight, DualSense input, and
 the reversible 16:9 Steam Big Picture entry.
-[Room Cam](docs/room-camera.md) provides on-demand full-resolution viewing,
+Room Cam (`docs/room-camera.md`) provides on-demand full-resolution viewing,
 local person alerts, and a hand-landmark/gesture data playground, without
 recording or remote access.
 
@@ -150,7 +150,7 @@ opt-in commands.
 `just test-preview-roots-gc` separately verifies preview retention by running GC
 only in a disposable local Nix store, never on the workstation store.
 
-[Agent Reach](docs/agent-reach.md) adds a pinned CLI for public and browser-backed
+Agent Reach (`docs/agent-reach.md`) adds a pinned CLI for public and browser-backed
 platform searches, with explicit login handling for X and Reddit.
 
 [Claude Code](home-manager/modules/ai/claude-code.md) is available on both profiles,
@@ -177,8 +177,8 @@ or background service. Device actions require an explicit request.
 
 ## Layout
 
-- `docs/`: local operating guides and historical research. Research is not a
-  current package or readiness inventory; most notes are intentionally Git-ignored.
+- `docs/`: local-only operating guides and historical research, Git-ignored and
+  not published. Research is not a current package or readiness inventory.
 - `flake.nix` and `flake.lock`: outputs and pinned dependencies.
 - `hosts/`: hardware and host settings. `modules/nixos/` holds reusable system
   settings, grouped into `desktop/` infrastructure and `networking/` VPN/Tor

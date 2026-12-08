@@ -172,7 +172,7 @@ export default function (pi: ExtensionAPI) {
       const query = params.query.trim();
       if (!query) throw new SearchError("Search query must not be blank.");
       const model = backend ? ctx.modelRegistry.find(backend.provider, backend.model) : ctx.model;
-      if (!model || model.api !== "openai-responses") {
+      if (model?.api !== "openai-responses") {
         throw new SearchError(
           backend
             ? "The configured search model is unavailable or is not an OpenAI Responses model."

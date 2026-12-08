@@ -104,7 +104,7 @@ separate tests.
 
 Streaming is restricted to the configured laptop and TV LAN addresses and requires
 mandatory encryption and authenticated pairing. The laptop's **Desktop** entry
-still leaves host display modes unchanged; the separate [TV Gaming entry](../../docs/game-streaming.md)
+still leaves host display modes unchanged; the separate TV Gaming entry (local `docs/game-streaming.md`)
 temporarily selects a 16:9 mode. UPnP and Sunshine service
 publishing are disabled; the administration interface permits only local access.
 Open `https://localhost:47990` on the host to revoke a paired client. The generated

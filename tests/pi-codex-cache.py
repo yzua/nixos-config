@@ -38,10 +38,20 @@ class ResponsesFixture(http.server.BaseHTTPRequestHandler):
         output = [message]
         if tools:
             output = [
-                {"id": "rs_fixture", "type": "reasoning", "summary": [],
-                 "encrypted_content": "fixture-encrypted-reasoning"},
-                {"id": "fc_fixture", "type": "function_call", "call_id": "call_fixture",
-                 "name": "fixture_tool", "arguments": '{"value":1}', "status": "completed"},
+                {
+                    "id": "rs_fixture",
+                    "type": "reasoning",
+                    "summary": [],
+                    "encrypted_content": "fixture-encrypted-reasoning",
+                },
+                {
+                    "id": "fc_fixture",
+                    "type": "function_call",
+                    "call_id": "call_fixture",
+                    "name": "fixture_tool",
+                    "arguments": '{"value":1}',
+                    "status": "completed",
+                },
             ]
         response = {
             "id": "resp_fixture",
@@ -116,13 +126,19 @@ class ResponsesFixture(http.server.BaseHTTPRequestHandler):
         if self.server.mode in ("reject", "redirect"):
             self.server.requests.append((self.path, headers, {}))
             self.send_response(503 if self.server.mode == "reject" else 302)
-            self.send_header("Location", getattr(self.server, "redirect", self.server.base + "/redirect-target"))
+            self.send_header(
+                "Location", getattr(self.server, "redirect", self.server.base + "/redirect-target")
+            )
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        accept = base64.b64encode(hashlib.sha1(
-            (self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
-        ).digest()).decode()
+        accept = base64.b64encode(
+            hashlib.sha1(
+                (
+                    self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+                ).encode()
+            ).digest()
+        ).decode()
         self.send_response(101)
         self.send_header("Upgrade", "websocket")
         self.send_header("Connection", "Upgrade")
@@ -145,9 +161,14 @@ class ResponsesFixture(http.server.BaseHTTPRequestHandler):
         if self.server.mode == "malformed":
             self.send_frame("not JSON")
         elif self.server.mode == "policy":
-            self.send_frame(json.dumps({"type": "error", "error": {
-                "code": "cyber_policy", "message": "Synthetic policy refusal"
-            }}))
+            self.send_frame(
+                json.dumps(
+                    {
+                        "type": "error",
+                        "error": {"code": "cyber_policy", "message": "Synthetic policy refusal"},
+                    }
+                )
+            )
         elif self.server.mode == "hook-stall":
             self.send_frame(json.dumps(self.events()[0]))
         elif self.server.mode not in ("close", "stall"):
@@ -213,10 +234,19 @@ class ResponsesTests(unittest.TestCase):
             "api": "openai-codex-responses",
             "models": providers["codex-lb"]["models"],
         }
-        (self.agent / "auth.json").write_text(json.dumps({"codex-cyber-daybreak": {
-            "type": "oauth", "access": self.direct_token, "refresh": "fixture-refresh",
-            "expires": 4102444800000, "accountId": "fixture-direct-account",
-        }}))
+        (self.agent / "auth.json").write_text(
+            json.dumps(
+                {
+                    "codex-cyber-daybreak": {
+                        "type": "oauth",
+                        "access": self.direct_token,
+                        "refresh": "fixture-refresh",
+                        "expires": 4102444800000,
+                        "accountId": "fixture-direct-account",
+                    }
+                }
+            )
+        )
         (self.agent / "models.json").write_text(json.dumps({"providers": providers}))
         self.env = dict(
             isolated_environment(),
@@ -320,7 +350,9 @@ class CodexCache(ResponsesTests):
             self.assertEqual(headers["session-id"], sid)
             self.assertEqual(headers["session_id"], sid)
             self.assertEqual(body["prompt_cache_key"], sid)
-            self.assertEqual(headers["authorization"], f"Bearer PRIVATE_FIXTURE_KEY_{self.provider}")
+            self.assertEqual(
+                headers["authorization"], f"Bearer PRIVATE_FIXTURE_KEY_{self.provider}"
+            )
             self.assertEqual(headers["x-fixture-provider"], self.provider)
             self.assertEqual(body["model"], "fixture")
             self.assertEqual(body["reasoning"]["effort"], "low")
@@ -419,8 +451,10 @@ class DaybreakCache(CodexCache):
         self.assertEqual(len(requests), 1)
 
     def test_abort_and_idle_deadline_close_the_socket(self):
-        for case in ({"abortMs": 100, "expectedAbort": True},
-                     {"timeoutMs": 100, "expectedError": "idle deadline exceeded"}):
+        for case in (
+            {"abortMs": 100, "expectedAbort": True},
+            {"timeoutMs": 100, "expectedError": "idle deadline exceeded"},
+        ):
             with self.subTest(case=case):
                 self.server.mode = "stall"
                 self.server.requests.clear()
@@ -430,8 +464,10 @@ class DaybreakCache(CodexCache):
                 self.assertTrue(self.server.closed_frame, "Abandoned socket")
 
     def test_handshake_abort_and_deadline_close_the_socket(self):
-        for case in ({"abortOnHandshake": True, "expectedAbort": True},
-                     {"connectTimeoutMs": 100, "expectedError": "handshake deadline exceeded"}):
+        for case in (
+            {"abortOnHandshake": True, "expectedAbort": True},
+            {"connectTimeoutMs": 100, "expectedError": "handshake deadline exceeded"},
+        ):
             with self.subTest(case=case):
                 self.server.mode = "handshake-stall"
                 self.server.requests.clear()
@@ -441,39 +477,76 @@ class DaybreakCache(CodexCache):
                 self.assertTrue(self.server.closed.is_set(), "Handshake socket abandoned")
 
     def test_proxy_configuration_and_invalid_payload_fail_before_sending(self):
-        for case in ({"env": {"HTTPS_PROXY": "http://127.0.0.1:1"},
-                      "expectedError": "configured proxies are not supported"},
-                     {"payload": [], "replacePayload": True, "expectedError": "invalid Responses payload"}):
+        for case in (
+            {
+                "env": {"HTTPS_PROXY": "http://127.0.0.1:1"},
+                "expectedError": "configured proxies are not supported",
+            },
+            {"payload": [], "replacePayload": True, "expectedError": "invalid Responses payload"},
+        ):
             with self.subTest(case=case):
                 self.server.requests.clear()
                 self.assertEqual(self.run_fixture(**case), [])
 
     def test_agent_retry_policy_does_not_replay_transport_failures(self):
-        (self.agent / "settings.json").write_text(json.dumps({
-            "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 1},
-            "compaction": {"enabled": False},
-        }))
+        (self.agent / "settings.json").write_text(
+            json.dumps(
+                {
+                    "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 1},
+                    "compaction": {"enabled": False},
+                }
+            )
+        )
         for mode in ("reject", "close"):
             with self.subTest(mode=mode):
                 self.server.mode = mode
                 self.server.requests.clear()
-                result = subprocess.run([
-                    self.pi, "--offline", "--no-extensions", "-e", str(EXTENSION),
-                    "--no-context-files", "--no-skills", "--no-prompt-templates",
-                    "--no-session", "--no-tools", "--model", "codex-daybreak/fixture",
-                    "--mode", "json", "--print", "Synthetic retry fixture",
-                ], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=10)
-                events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-                errors = [event["message"] for event in events if event.get("type") == "message_end"
-                          and event.get("message", {}).get("stopReason") == "error"]
+                result = subprocess.run(
+                    [
+                        self.pi,
+                        "--offline",
+                        "--no-extensions",
+                        "-e",
+                        str(EXTENSION),
+                        "--no-context-files",
+                        "--no-skills",
+                        "--no-prompt-templates",
+                        "--no-session",
+                        "--no-tools",
+                        "--model",
+                        "codex-daybreak/fixture",
+                        "--mode",
+                        "json",
+                        "--print",
+                        "Synthetic retry fixture",
+                    ],
+                    cwd=self.root,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                events = [
+                    json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")
+                ]
+                errors = [
+                    event["message"]
+                    for event in events
+                    if event.get("type") == "message_end"
+                    and event.get("message", {}).get("stopReason") == "error"
+                ]
                 self.assertEqual(len(errors), 1, result.stdout + result.stderr)
                 self.assertIn("Codex Daybreak:", errors[0]["errorMessage"])
-                self.assertEqual(len(self.server.requests), 1, "Agent silently replayed the request")
+                self.assertEqual(
+                    len(self.server.requests), 1, "Agent silently replayed the request"
+                )
                 self.assertEqual(self.server.requests[0][1]["upgrade"], "websocket")
 
     def test_failed_response_or_event_hooks_close_the_socket(self):
-        for case in ({"responseHookError": True, "expectedError": "Fixture response hook failed"},
-                     {"eventHookError": True, "expectedError": "Fixture event hook failed"}):
+        for case in (
+            {"responseHookError": True, "expectedError": "Fixture response hook failed"},
+            {"eventHookError": True, "expectedError": "Fixture event hook failed"},
+        ):
             with self.subTest(case=case):
                 self.server.mode = "hook-stall"
                 self.server.requests.clear()
@@ -502,7 +575,9 @@ class DirectCodexCache(ResponsesTests):
         self.assertFalse(body["store"])
 
     def test_payload_hook_cannot_remove_the_daybreak_selection(self):
-        _, _, body = self.run_fixture(payload={"access_programs": {"cyber": "standard"}, "store": True})[0]
+        _, _, body = self.run_fixture(
+            payload={"access_programs": {"cyber": "standard"}, "store": True}
+        )[0]
         self.assertEqual(body["access_programs"], {"cyber": "daybreak_blue"})
         self.assertFalse(body["store"])
 
@@ -520,14 +595,22 @@ class DirectCodexCache(ResponsesTests):
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(results), 1)
         self.assertEqual(calls[0]["call_id"], results[0]["call_id"])
-        self.assertTrue(any(item.get("encrypted_content") == "fixture-encrypted-reasoning"
-                            for item in second["input"] if item.get("type") == "reasoning"))
+        self.assertTrue(
+            any(
+                item.get("encrypted_content") == "fixture-encrypted-reasoning"
+                for item in second["input"]
+                if item.get("type") == "reasoning"
+            )
+        )
 
     def test_hook_injected_continuation_fails_before_sending(self):
-        self.assertEqual(self.run_fixture(
-            payload={"previous_response_id": "resp_foreign"},
-            expectedError="previous_response_id is unsupported",
-        ), [])
+        self.assertEqual(
+            self.run_fixture(
+                payload={"previous_response_id": "resp_foreign"},
+                expectedError="previous_response_id is unsupported",
+            ),
+            [],
+        )
 
     def test_direct_policy_refusal_is_not_hidden_or_rerouted(self):
         self.server.mode = "policy"

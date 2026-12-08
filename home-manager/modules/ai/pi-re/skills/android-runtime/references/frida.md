@@ -91,10 +91,13 @@ import threading
 import frida
 
 seen = threading.Event()
+
+
 def on_message(message, data):
     # Persist privately under record/byte limits; release approved fields only.
     if message.get("type") in ("send", "error"):
         seen.set()
+
 
 session = frida.get_device(DEVICE_ID, timeout=5).attach(PID)
 script = None

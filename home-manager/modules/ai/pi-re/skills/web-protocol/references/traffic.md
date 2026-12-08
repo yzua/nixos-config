@@ -54,8 +54,11 @@ try:
         for flow in io.FlowReader(stream).stream():
             scanned += 1
             if isinstance(flow, http.HTTPFlow):
-                print(flow.id, flow.request.method,
-                      flow.response.status_code if flow.response else None)
+                print(
+                    flow.id,
+                    flow.request.method,
+                    flow.response.status_code if flow.response else None,
+                )
                 count += 1
             if count >= 25 or scanned >= 100:
                 break
