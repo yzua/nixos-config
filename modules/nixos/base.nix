@@ -12,11 +12,21 @@
     "nix-command"
     "flakes"
   ];
-  # Collect unreachable store paths without pruning rollback generations.
+  # Kernel-command-line edits at the boot menu would grant a root shell.
+  boot.loader.systemd-boot.editor = false;
+
+  # Keep a month of rollback generations; older ones and unreachable paths go.
   nix.gc = {
     automatic = true;
     dates = "weekly";
+    options = "--delete-older-than 30d";
   };
+  # Hard-link identical store files on a timer rather than during every build.
+  nix.optimise.automatic = true;
+
+  # Kill runaway user sessions' heaviest cgroups under sustained memory
+  # pressure instead of freezing the desktop.
+  systemd.oomd.enableUserSlices = true;
   environment.systemPackages = [
     pkgs.git
     pkgs.just

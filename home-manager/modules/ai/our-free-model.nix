@@ -92,6 +92,7 @@ in
       NoNewPrivileges = true;
       PrivateTmp = true;
     };
-    Install.WantedBy = [ "default.target" ];
+    # Start on demand (systemctl --user start our-free-model); it forwards
+    # prompts to third-party pools, so it does not run at every login.
   };
 }

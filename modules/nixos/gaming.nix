@@ -19,4 +19,6 @@ in
     (pkgs.callPackage ../../packages/proton-cachyos-bin { })
   ];
   programs.gamemode.enable = true;
+  # Expose /dev/ntsync; GE-Proton 10-10+ uses it automatically when present.
+  boot.kernelModules = [ "ntsync" ];
 }

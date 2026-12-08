@@ -224,6 +224,29 @@ in git.programs.git.hooks
         self.assertNotEqual(self.run_hook("pre-commit", CONFIG_TEST_SCAN_EXIT="1").returncode, 0)
         self.assertEqual(self.calls(), ["scan"])
 
+    def test_other_client_hooks_forward_arguments_stdin_and_status(self):
+        self.assertIn("pre-push", self.hooks)
+        self.assertNotIn("reference-transaction", self.hooks)
+        local = self.repo / ".git/hooks/pre-push"
+        local.write_text(
+            '#!/usr/bin/env bash\nprintf "%s|%s\\n" "$*" "$(cat)" >> "$CONFIG_TEST_CALLS"\n'
+            'exit "${CONFIG_TEST_HOOK_EXIT:-0}"\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", self.hooks["pre-push"], "hook", "origin", "url"],
+            cwd=self.repo,
+            env=self.env,
+            input="refs/heads/main",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls(), ["origin url|refs/heads/main"])
+        self.assertNotEqual(self.run_hook("pre-push", CONFIG_TEST_HOOK_EXIT="1").returncode, 0)
+        local.unlink()
+        self.assertEqual(self.run_hook("post-checkout").returncode, 0)
+
     def test_commit_subject_validation_and_repository_delegation(self):
         message = self.root / "message"
         for subject, accepted in [
