@@ -8,7 +8,11 @@ import { subagentRuns } from "../pi-extension/subagents/index.ts";
 import { getDefaultSessionDirFor, resolveSubagentPaths } from "../pi-extension/subagents/runs.ts";
 import { isSubagentLoadout, readSubagentLoadout } from "../pi-extension/subagents/session.ts";
 import { createStatusState } from "../pi-extension/subagents/status.ts";
-import { currentProfilePolicy } from "../pi-extension/subagents/profile-policy.ts";
+import {
+  currentProfilePolicy,
+  isProfilePolicy,
+  scrubCommand,
+} from "../pi-extension/subagents/profile-policy.ts";
 import type { RunningSubagent } from "../pi-extension/subagents/managed-run.ts";
 
 for (const profile of ["pi-base", "pi-home", "pi-re"] as const) {
@@ -136,3 +140,76 @@ for (const profile of ["pi-base", "pi-home", "pi-re"] as const) {
     );
   });
 }
+
+test("spec-carried child policy drives worker flags, tools, extensions and env scrubbing", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pi-profile-spec-"));
+  const previous = { policy: process.env.PI_BASE_CHILD_POLICY, profile: process.env.PI_PROFILE };
+  t.after(() => {
+    for (const [name, value] of [
+      ["PI_BASE_CHILD_POLICY", previous.policy],
+      ["PI_PROFILE", previous.profile],
+    ]) {
+      if (value === undefined) delete process.env[name!];
+      else process.env[name!] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const instructions = join(root, "instructions.md");
+  writeFileSync(instructions, "SPEC_INSTRUCTIONS");
+  const fetchExtension = join(root, "fetch.ts");
+  writeFileSync(fetchExtension, "export default () => {};");
+  const policy = {
+    profile: "pi-lab",
+    pi: "/pinned/native-pi",
+    agentDir: join(root, "agent"),
+    sessions: join(root, "pi-lab/interactive-subagents/sessions"),
+    instructions: [instructions],
+    skills: [],
+    extensions: [join(root, "common.ts")],
+    tools: ["read", "web_fetch"],
+    extensionTools: ["web_search"],
+    flags: ["--no-context-files", "--offline"],
+    scrubEnv: ["PI_LAB_CONFIG"],
+  };
+  assert.ok(isProfilePolicy(policy));
+  for (const invalid of [
+    { flags: ["--offline; rm -rf /"] },
+    { scrubEnv: ["PI_LAB CONFIG"] },
+    { tools: [""] },
+    { profile: "pi-coding" },
+  ])
+    assert.equal(isProfilePolicy({ ...policy, ...invalid }), false);
+  process.env.PI_PROFILE = policy.profile;
+  process.env.PI_BASE_CHILD_POLICY = JSON.stringify(policy);
+  const child = new ChildLaunch(root, (tool) =>
+    tool === "web_fetch" ? fetchExtension : undefined,
+  );
+  const running: RunningSubagent = {
+    id: "spec",
+    name: "spec",
+    agent: null,
+    task: "Spec task",
+    surface: "%1",
+    startTime: 0,
+    sessionFile: join(root, "worker.jsonl"),
+    parentArtifactDir: root,
+    interactive: false,
+    statusState: createStatusState({ source: "pi", startTimeMs: 0 }),
+  };
+  const plan = child.prepare(
+    { kind: "initial", profile: null, cwd: root, agentDir: policy.agentDir },
+    running,
+  );
+  assert.equal(plan.kind, "pi");
+  if (plan.kind !== "pi") throw new Error("Expected native Pi plan");
+  assert.equal(plan.loadout.toolAllowlist, "read,web_fetch");
+  assert.ok(plan.parts.includes("--offline"));
+  assert.ok(!plan.parts.includes("--no-mcp"));
+  // web_fetch is not provided by the profile's extensions, so it is loaded per tool.
+  assert.ok(plan.parts.includes(`'${fetchExtension}'`));
+  assert.equal(scrubCommand(policy), "env -u PI_LAB_CONFIG ");
+  // Snapshots saved before specs carried these fields keep their original scrub list.
+  const { scrubEnv: _, ...legacy } = policy;
+  assert.match(scrubCommand(legacy), /^env -u PI_RE_CONFIG -u PI_RE_CHILD /);
+  assert.equal(scrubCommand({ ...policy, scrubEnv: [] }), "");
+});

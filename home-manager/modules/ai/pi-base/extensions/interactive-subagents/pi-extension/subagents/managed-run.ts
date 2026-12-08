@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import type { SubagentActivityState } from "./activity.ts";
-import { currentProfilePolicy } from "./profile-policy.ts";
+import { currentProfilePolicy, scrubCommand } from "./profile-policy.ts";
 import {
   countSessionEntryLines,
   findLastAssistantMessage,
@@ -486,9 +486,7 @@ export class ManagedRuns {
       .map(([key, value]) => `${key}=${shellEscape(value)}`)
       .join(" ");
     const cd = loadout.cwd ? `cd ${shellEscape(loadout.cwd)} && ` : "";
-    const clean = loadout.profilePolicy
-      ? "env -u PI_RE_CONFIG -u PI_RE_CHILD -u PI_RE_CHILD_SESSION_DIR -u PI_RE_RESEARCH -u PI_RE_RESEARCH_ROOT "
-      : "";
+    const clean = loadout.profilePolicy ? scrubCommand(loadout.profilePolicy) : "";
     return `${cd}${clean}${prefix} ${plan.parts.join(" ")}`;
   }
 

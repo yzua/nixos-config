@@ -4,11 +4,7 @@ import { shellEscape } from "./tmux.ts";
 import { writeSubagentLoadout, type SubagentLoadout } from "./session.ts";
 import type { LaunchPlan, RunningSubagent } from "./managed-run.ts";
 import { providerShim, TRANSPORT_SHIM } from "./child-model.ts";
-import {
-  currentProfilePolicy,
-  COMMON_CHILD_TOOLS,
-  COMMON_EXTENSION_TOOLS,
-} from "./profile-policy.ts";
+import { childFlags, childTools, currentProfilePolicy, extensionTools } from "./profile-policy.ts";
 
 export interface AgentDefaults {
   model?: string;
@@ -136,14 +132,7 @@ export class ChildLaunch {
     if (loadout.thinking) parts.push("--thinking", shellEscape(loadout.thinking));
     const policy = loadout.profilePolicy;
     if (policy) {
-      parts.push(
-        "--no-context-files",
-        "--no-skills",
-        "--no-prompt-templates",
-        "--no-themes",
-        "--offline",
-        "--no-mcp",
-      );
+      parts.push(...childFlags(policy));
       const instructions = policy.instructions.map((file) => readFileSync(file, "utf8"));
       if (loadout.identity && loadout.systemPromptMode !== "replace")
         instructions.push(loadout.identity);
@@ -187,8 +176,9 @@ export class ChildLaunch {
         const transport = join(this.subagentsDir, TRANSPORT_SHIM);
         if (existsSync(transport)) extensions.add(transport);
       }
+      const provided = policy ? extensionTools(policy) : null;
       for (const tool of loadout.toolAllowlist.split(",")) {
-        if (policy && COMMON_EXTENSION_TOOLS.has(tool)) continue;
+        if (provided?.has(tool)) continue;
         const file = this.toolExtensionPath(tool);
         if (file && existsSync(file)) extensions.add(file);
       }
@@ -209,7 +199,7 @@ export class ChildLaunch {
             agent: running.agent ?? null,
             toolAllowlist:
               toolAllowlist(profile?.tools, profile?.subagentAgents) ??
-              (policy ? COMMON_CHILD_TOOLS.join(",") : null),
+              (policy ? childTools(policy).join(",") : null),
             ...(policy ? { profilePolicy: policy } : {}),
             model: request.model ?? profile?.model ?? null,
             thinking: request.thinking ?? profile?.thinking ?? null,
