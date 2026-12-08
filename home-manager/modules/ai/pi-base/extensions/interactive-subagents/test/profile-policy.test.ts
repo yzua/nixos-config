@@ -4,14 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChildLaunch } from "../pi-extension/subagents/child-launch.ts";
-import { __test__ } from "../pi-extension/subagents/index.ts";
+import { subagentRuns } from "../pi-extension/subagents/index.ts";
+import { getDefaultSessionDirFor, resolveSubagentPaths } from "../pi-extension/subagents/runs.ts";
 import { isSubagentLoadout, readSubagentLoadout } from "../pi-extension/subagents/session.ts";
 import { createStatusState } from "../pi-extension/subagents/status.ts";
 import { currentProfilePolicy } from "../pi-extension/subagents/profile-policy.ts";
 import type { RunningSubagent } from "../pi-extension/subagents/managed-run.ts";
 
 for (const profile of ["pi-base", "pi-home", "pi-re"] as const) {
-  test(`${profile}: initial/resumed/nested workers retain policy and reject project discovery`, (t) => {
+  test(`${profile}: initial/resumed/nested workers retain policy and reject project discovery`, async (t) => {
     const root = mkdtempSync(join(tmpdir(), "pi-profile-policy-"));
     const previous = {
       policy: process.env.PI_BASE_CHILD_POLICY,
@@ -90,13 +91,11 @@ for (const profile of ["pi-base", "pi-home", "pi-re"] as const) {
     assert.equal(plan.parts.filter((part) => part === "--append-system-prompt").length, 1);
     const prompt = plan.parts[plan.parts.indexOf("--append-system-prompt") + 1].slice(1, -1);
     assert.match(readFileSync(prompt, "utf8"), /ORIGIN_INSTRUCTIONS[\s\S]*ROLE_INSTRUCTIONS/);
-    const resolved = __test__.resolveSubagentPaths({ cwd: workspace, task: "task" }, null);
+    const resolved = resolveSubagentPaths({ cwd: workspace, task: "task" }, null);
     assert.equal(resolved.localAgentDir, null);
     assert.equal(resolved.effectiveAgentDir, policy.agentDir);
-    assert.ok(
-      __test__.getDefaultSessionDirFor(workspace, agentDir).startsWith(policy.sessions + "/"),
-    );
-    assert.ok(__test__.agentCatalog.listVisible().every((agent) => agent.source !== "project"));
+    assert.ok(getDefaultSessionDirFor(workspace, agentDir).startsWith(policy.sessions + "/"));
+    assert.ok((await subagentRuns.list({})).agents.every((agent) => agent.source !== "project"));
     // A different requesting parent must not reinterpret the stored worker loadout.
     process.env.PI_BASE_CHILD_POLICY = JSON.stringify({
       ...policy,

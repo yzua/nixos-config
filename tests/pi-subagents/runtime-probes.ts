@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import subagents, {
-  __test__,
+  subagentRuns,
 } from "../../home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/index.ts";
 import { pollForExit } from "../../home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/run-evidence.ts";
 
@@ -186,14 +186,14 @@ export default function (pi: ExtensionAPI) {
               })
             ).details;
             writeFileSync(registryPath, registry);
-            for (const running of __test__.runningSubagents.values()) {
+            for (const running of subagentRuns.running.values()) {
               execFileSync("tmux", ["writer-lease", running.sessionFile]);
               running.abortController?.abort();
             }
             const deadline = Date.now() + 4000;
-            while (__test__.runningSubagents.size && Date.now() < deadline)
+            while (subagentRuns.running.size && Date.now() < deadline)
               await new Promise((resolve) => setTimeout(resolve, 10));
-            if (__test__.runningSubagents.size) throw new Error("Cancelled runs did not settle");
+            if (subagentRuns.running.size) throw new Error("Cancelled runs did not settle");
             writeFileSync(
               first.sessionFile,
               `${JSON.stringify({ type: "session", id: "fixture-child", version: 3, cwd: root })}\n`,
@@ -209,9 +209,7 @@ export default function (pi: ExtensionAPI) {
             results.resume = (
               await invoke("subagent_message", { name: first.name, message: "same family" })
             ).details;
-            const resumed = [...__test__.runningSubagents.values()].find(
-              (r) => r.name === first.name,
-            )!;
+            const resumed = [...subagentRuns.running.values()].find((r) => r.name === first.name)!;
             results.resumeCommand = readFileSync(resumed.launchScriptFile!, "utf8");
             parent.model = models[4];
             const legacy = valid[1]!.details;
@@ -297,7 +295,7 @@ export default function (pi: ExtensionAPI) {
             results.registryBeforeValid = existsSync(
               join(root, "artifacts", "fixture-parent", "subagent-registry.json"),
             );
-            results.reservations = [...__test__.reservedNames];
+            results.reservations = [...subagentRuns.reservedNames];
             const roleCwd = join(root, "role");
             const roleAgentDir = join(roleCwd, ".pi", "agent");
             mkdirSync(roleAgentDir, { recursive: true });
@@ -440,14 +438,14 @@ export default function (pi: ExtensionAPI) {
             // A real short-lived shim writes a matching writer lease before
             // cancellation. Await completion cleanup; clearing the map alone
             // would leave unknown writer ownership, correctly refusing resume.
-            for (const running of __test__.runningSubagents.values()) {
+            for (const running of subagentRuns.running.values()) {
               execFileSync("tmux", ["writer-lease", running.sessionFile]);
               running.abortController?.abort();
             }
             const deadline = Date.now() + 4000;
-            while (__test__.runningSubagents.size && Date.now() < deadline)
+            while (subagentRuns.running.size && Date.now() < deadline)
               await new Promise((resolve) => setTimeout(resolve, 10));
-            if (__test__.runningSubagents.size) throw new Error("Cancelled runs did not settle");
+            if (subagentRuns.running.size) throw new Error("Cancelled runs did not settle");
             const first = spawns[0].details;
             writeFileSync(
               first.sessionFile,
@@ -470,13 +468,13 @@ export default function (pi: ExtensionAPI) {
               message: "continue",
             });
             results.resume = resumed.details;
-            const resumedRunning = [...__test__.runningSubagents.values()].find(
+            const resumedRunning = [...subagentRuns.running.values()].find(
               (item) => item.id === resumed.details.id,
             );
             results.resumeCommand = resumedRunning?.launchScriptFile
               ? readFileSync(resumedRunning.launchScriptFile, "utf8")
               : undefined;
-            results.reservations = [...__test__.reservedNames];
+            results.reservations = [...subagentRuns.reservedNames];
             results.loadoutExists = existsSync(`${first.sessionFile}.loadout.json`);
           }
         } finally {

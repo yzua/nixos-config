@@ -1,73 +1,36 @@
-import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 import { keyHint } from "@mariozechner/pi-coding-agent";
-import { Type, type Static } from "@sinclair/typebox";
-import { Box, Text, truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
-import { dirname, join, resolve, relative, isAbsolute } from "node:path";
+import { Type } from "@sinclair/typebox";
+import { Box, Text, truncateToWidth } from "@mariozechner/pi-tui";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
-import { homedir } from "node:os";
-import { isMuxAvailable, muxSetupHint, sendCommand } from "./tmux.ts";
-import { ChildLaunch, SPAWNING_TOOLS, type AgentDefaults } from "./child-launch.ts";
+import { ChildLaunch } from "./child-launch.ts";
 import { AgentCatalog } from "./agent-catalog.ts";
 import { currentProfilePolicy } from "./profile-policy.ts";
+import type { SessionStats } from "./session.ts";
+import { loadStatusConfig, RunStatusMonitor } from "./status.ts";
+import { clearReloadedTimers, RunDisplay } from "./display.ts";
 import {
-  childModelFamilyError,
-  listChildModels,
-  resolveChildModel,
-  type ModelRef,
-  type ParentModel,
-} from "./child-model.ts";
-
-import {
-  getSessionId,
-  readNameRegistry,
-  readSubagentLoadout,
-  registerName,
-  resolveNameInRegistry,
-  seedSubagentSessionFile,
-  type SessionStats,
-} from "./session.ts";
-import {
-  type StatusSnapshot,
-  createStatusState,
-  loadStatusConfig,
-  RunStatusMonitor,
-} from "./status.ts";
-import { getSubagentActivityFile } from "./activity.ts";
-
-import {
-  ManagedRuns,
-  RunOwnershipError,
-  type RunningSubagent,
-  type SubagentResult,
-} from "./managed-run.ts";
+  contextWindowFor,
+  formatContextUsage,
+  formatElapsed,
+  formatUsageSegments,
+  resultBody,
+} from "./presentation.ts";
+import { publishRunningChildren } from "./running-children.ts";
+import { agentConfigDir, SubagentRuns, type RunRefusal } from "./runs.ts";
+import { ToolExtensions } from "./tool-extensions.ts";
 
 /** Absolute path to `pi-extension/subagents`. https://github.com/nodejs/node/issues/37845 */
 const SUBAGENTS_DIR = dirname(fileURLToPath(import.meta.url));
-const childLaunch = new ChildLaunch(SUBAGENTS_DIR, getToolExtensionPath);
 
 // Survive /reload: clear timers and abort poll loops from the previous module load.
 // /reload re-imports this file, giving fresh module-level state, but closures from
 // the old module keep running. See https://github.com/HazAT/pi-interactive-subagents/issues/5
-const WIDGET_INTERVAL_KEY = Symbol.for("pi-subagents/widget-interval");
-const STATUS_INTERVAL_KEY = Symbol.for("pi-subagents/status-interval");
 const POLL_ABORT_KEY = Symbol.for("pi-subagents/poll-abort-controller");
-
-{
-  const prevInterval = (globalThis as any)[WIDGET_INTERVAL_KEY];
-  if (prevInterval) {
-    clearInterval(prevInterval);
-    (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
-  }
-  const prevStatusInterval = (globalThis as any)[STATUS_INTERVAL_KEY];
-  if (prevStatusInterval) {
-    clearInterval(prevStatusInterval);
-    (globalThis as any)[STATUS_INTERVAL_KEY] = null;
-  }
-  const prevAbort = (globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined;
-  if (prevAbort) prevAbort.abort();
-  (globalThis as any)[POLL_ABORT_KEY] = new AbortController();
-}
+clearReloadedTimers();
+((globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined)?.abort();
+(globalThis as any)[POLL_ABORT_KEY] = new AbortController();
 
 function getModuleAbortSignal(): AbortSignal {
   return ((globalThis as any)[POLL_ABORT_KEY] as AbortController).signal;
@@ -116,870 +79,65 @@ const SUBAGENT_TOOL_DESCRIPTION =
   "DO NOT fabricate, assume, or summarize results after calling this tool. " +
   "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.";
 
-/** Built-in tools pi provides natively — no extension needs to be loaded. */
-const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls"]);
-
-/** Provider facts of the calling session for child model policy. */
-function parentModel(ctx: unknown): ParentModel {
-  return {
-    model: (ctx as { model?: ModelRef } | undefined)?.model,
-    envProvider: process.env.PI_PROVIDER,
-  };
-}
-
-/** The session's enabledModels scope, when configured. */
-function scopedModels(ctx: unknown): ModelRef[] | undefined {
-  return (ctx as { scopedModels?: { model: ModelRef }[] } | undefined)?.scopedModels?.map(
-    (entry) => entry.model,
-  );
-}
-
-/** Resolve the global agent config directory, respecting PI_CODING_AGENT_DIR. */
-function getAgentConfigDir(): string {
-  return (
-    currentProfilePolicy()?.agentDir ??
-    process.env.PI_CODING_AGENT_DIR ??
-    join(homedir(), ".pi", "agent")
-  );
-}
-
-// ── Runtime tool-extension registration ─────────────────────────────────────
-// `getToolExtensionPath` otherwise only knows a closed set of tool names. Other
-// pi extensions that bundle a tool for subagents (e.g. a project-local
-// extension exposing a bespoke tool) register its name → extension-file path
-// here at load/session_start time so a child process can be launched with
-// `--no-extensions` + an explicit `-e <path>` for it. Mirrors the legacy
-// `subagents` extension's `registerToolExtension` hook.
-const EXTRA_TOOL_EXTENSIONS = new Map<string, string>();
+const toolExtensions = new ToolExtensions(
+  fileURLToPath(import.meta.url),
+  SUBAGENTS_DIR,
+  agentConfigDir,
+);
 
 /** Register (or re-register) a custom tool's backing extension file. */
 export function registerToolExtension(name: string, extensionPath: string): void {
-  if (BUILTIN_TOOLS.has(name)) {
-    throw new Error(`Cannot register custom tool "${name}": shadows a built-in pi tool`);
-  }
-  if ((SPAWNING_TOOLS as readonly string[]).includes(name)) {
-    throw new Error(`Cannot register custom tool "${name}": shadows a spawning tool`);
-  }
-  const existing = EXTRA_TOOL_EXTENSIONS.get(name);
-  if (existing === extensionPath) return; // idempotent / reload-safe
-  if (existing !== undefined) {
-    throw new Error(
-      `Tool extension already registered for "${name}": ${existing} (refusing to overwrite with ${extensionPath})`,
-    );
-  }
-  EXTRA_TOOL_EXTENSIONS.set(name, extensionPath);
+  toolExtensions.register(name, extensionPath);
 }
 
 // Expose registration on a process-global so project-local extensions loaded
-// via jiti (separate module instances) can reach this shared map. Set at module
-// load so it's available before any `session_start` listener runs.
+// via jiti (separate module instances) can reach this runtime's registry. Set at
+// module load so it's available before any `session_start` listener runs.
 (globalThis as any).__pi_interactive_subagents = {
   registerToolExtension,
 };
-
-/**
- * Map a custom (non-built-in) tool name to the pi-extension file that
- * registers it. Used to build the child's `--extension` whitelist after
- * `--no-extensions` disables global discovery. Returns undefined for built-in
- * tools and for unknown names (which simply won't be granted).
- */
-function getToolExtensionPath(tool: string): string | undefined {
-  if (BUILTIN_TOOLS.has(tool)) return undefined;
-  // The spawning tools are registered by THIS extension.
-  if ((SPAWNING_TOOLS as readonly string[]).includes(tool)) {
-    return fileURLToPath(import.meta.url);
-  }
-  const extBase = join(getAgentConfigDir(), "extensions");
-  const map: Record<string, string> = {
-    web_search: join(extBase, "web-search", "index.ts"),
-    web_fetch: join(extBase, "web-fetch", "index.ts"),
-    safe_bash: join(SUBAGENTS_DIR, "tools", "safe-bash.ts"),
-  };
-  // Prefer the built-in path, but fall back to a runtime-registered extension
-  // when that path no longer exists on disk (e.g. a built-in tool extension
-  // was disabled/removed but a project-local extension re-registered it).
-  const builtin = map[tool];
-  if (builtin && existsSync(builtin)) return builtin;
-  return EXTRA_TOOL_EXTENSIONS.get(tool);
-}
 
 // Pin permissions now, but preserve call-time cwd/global-profile resolution.
 const agentCatalog = new AgentCatalog(
   () => ({
     package: join(SUBAGENTS_DIR, "../../agents"),
-    global: join(getAgentConfigDir(), "agents"),
+    global: join(agentConfigDir(), "agents"),
     project: currentProfilePolicy() ? null : join(process.cwd(), ".pi", "agents"),
   }),
   process.env.PI_SUBAGENT_ALLOWED,
 );
 
-function resolveSubagentPaths(
-  params: Static<typeof SubagentParams>,
-  agentDefs: AgentDefaults | null,
-): { effectiveCwd: string | null; localAgentDir: string | null; effectiveAgentDir: string } {
-  const rawCwd = params.cwd ?? agentDefs?.cwd ?? null;
-  const cwdIsFromAgent = !params.cwd && agentDefs?.cwd != null;
-  const cwdBase = cwdIsFromAgent ? getAgentConfigDir() : process.cwd();
-  const effectiveCwd = rawCwd ? (rawCwd.startsWith("/") ? rawCwd : join(cwdBase, rawCwd)) : null;
-  const localAgentDir =
-    effectiveCwd && !currentProfilePolicy() ? join(effectiveCwd, ".pi", "agent") : null;
-  const effectiveAgentDir =
-    localAgentDir && existsSync(localAgentDir) ? localAgentDir : getAgentConfigDir();
-  return { effectiveCwd, localAgentDir, effectiveAgentDir };
-}
-
-function getDefaultSessionDirFor(cwd: string, agentDir: string): string {
-  const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
-  const sessionDir = join(currentProfilePolicy()?.sessions ?? join(agentDir, "sessions"), safePath);
-  if (!existsSync(sessionDir)) {
-    mkdirSync(sessionDir, { recursive: true });
-  }
-  return sessionDir;
-}
-
-/**
- * Decide whether a subagent is interactive (user-driven, long-running).
- *
- * Resolution order:
- *   1. Explicit `interactive` frontmatter field on the agent.
- *   2. Default: the inverse of `auto-exit`. Agents that auto-exit are
- *      autonomous (scout, researcher) and the parent session should be
- *      woken on stall/recovery transitions. Agents that don't auto-exit are
- *      driven by the user in their own pane (worker) and stall pings are noise.
- */
-function resolveEffectiveInteractive(
-  _params: Static<typeof SubagentParams>,
-  agentDefs: AgentDefaults | null,
-): boolean {
-  if (agentDefs?.interactive != null) return agentDefs.interactive;
-  return !(agentDefs?.autoExit ?? false);
-}
-
-function formatElapsed(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m}m ${s}s`;
-}
-
-/** Compact token count: 850, 3.2k, 45k. */
-function formatTokens(n: number): string {
-  return n < 1000
-    ? String(n)
-    : n < 10000
-      ? `${(n / 1000).toFixed(1)}k`
-      : `${Math.round(n / 1000)}k`;
-}
-
-/**
- * Known context-window sizes by model id substring, used for the context-usage
- * gauge. Unknown models fall back to a window-less "Nk ctx" label.
- */
-function contextWindowFor(model: string | null | undefined): number | undefined {
-  if (!model) return undefined;
-  const m = model.toLowerCase();
-  if (m.includes("claude")) return 200_000;
-  if (m.includes("gpt-4.1") || m.includes("gpt-4o")) return 128_000;
-  if (m.includes("gemini")) return 1_000_000;
-  return undefined;
-}
-
-/** Context-usage gauge: "18.0%/200k" when window known, else "37k ctx". */
-function formatContextUsage(tokens: number, contextWindow: number | undefined): string {
-  if (!contextWindow) return `${formatTokens(tokens)} ctx`;
-  const pct = (tokens / contextWindow) * 100;
-  const maxStr =
-    contextWindow >= 1_000_000
-      ? `${(contextWindow / 1_000_000).toFixed(1)}M`
-      : `${Math.round(contextWindow / 1000)}k`;
-  return `${pct.toFixed(1)}%/${maxStr}`;
-}
-
-/**
- * Build the dim usage line for a completed subagent, mirroring the format of
- * the in-process subagents extension: "↑in ↓out R… W… $cost · ctx".
- * `theme.fg` is applied by the caller; this returns plain segments joined.
- */
-function formatUsageSegments(stats: SessionStats): string[] {
-  const segs: string[] = [];
-  if (stats.inputTokens) segs.push(`↑${formatTokens(stats.inputTokens)}`);
-  if (stats.outputTokens) segs.push(`↓${formatTokens(stats.outputTokens)}`);
-  if (stats.cacheReadTokens) segs.push(`R${formatTokens(stats.cacheReadTokens)}`);
-  if (stats.cacheWriteTokens) segs.push(`W${formatTokens(stats.cacheWriteTokens)}`);
-  if (stats.cost) segs.push(`$${stats.cost.toFixed(3)}`);
-  return segs;
-}
-
-/** ANSI colors for widget status icons (raw, since the widget bypasses theme). */
-const ICON_YELLOW = "\x1b[38;2;214;181;94m";
-const ICON_RED = "\x1b[38;2;224;108;117m";
-const ICON_DIM = "\x1b[38;2;128;128;128m";
-
-/** Map a live status kind to a colored single-char icon for the widget. */
-function widgetIcon(kind: StatusSnapshot["kind"]): string {
-  switch (kind) {
-    case "active":
-    case "running":
-      return `${ICON_YELLOW}⟳${RST}`;
-    case "stalled":
-      return `${ICON_RED}⟳${RST}`;
-    case "waiting":
-    case "starting":
-    default:
-      return `${ICON_DIM}○${RST}`;
-  }
-}
-
-/**
- * Wait long enough for a freshly created pane to finish shell startup.
- *
- * Some environments do extra shell-init work before the prompt is ready
- * (for example direnv/devenv), so the delay is configurable for users who hit
- * dropped commands. Keep the historical default at 500ms.
- */
-function getShellReadyDelayMs(): number {
-  const raw = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS?.trim();
-  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 500;
-}
-
-function muxUnavailableResult() {
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: `Subagents require Herdr or tmux. ${muxSetupHint()}`,
-      },
-    ],
-    details: { error: "multiplexer not available" },
-  };
-}
-
-/**
- * Build the internal artifact directory path for the current session.
- * Used by the subagents extension to stash task files, system prompts, and
- * launch scripts for sub-agents. Path convention:
- *   <sessionDir>/artifacts/<session-id>/
- */
-function getArtifactDir(sessionDir: string, sessionId: string): string {
-  return join(sessionDir, "artifacts", sessionId);
-}
-
 const statusConfig = loadStatusConfig();
 const statusMonitor = new RunStatusMonitor(statusConfig);
 
-function formatWidgetRightLabel(snapshot: StatusSnapshot): string {
-  if (snapshot.kind === "starting") return " starting… ";
-  if (snapshot.kind === "running") return ` running ${snapshot.elapsedText} `;
-  if (snapshot.kind === "active") {
-    const label = snapshot.activityLabel ?? snapshot.activeScope;
-    const duration = snapshot.activeDurationText ? ` ${snapshot.activeDurationText}` : "";
-    return label ? ` active · ${label}${duration} ` : " active ";
-  }
-  if (snapshot.kind === "waiting") {
-    const duration = snapshot.waitingDurationText ? ` ${snapshot.waitingDurationText}` : "";
-    const detail = snapshot.statusLabel ? ` · ${snapshot.statusLabel}` : "";
-    return ` waiting${duration}${detail} `;
-  }
-
-  const detail = snapshot.statusLabel ? ` · ${snapshot.statusLabel}` : "";
-  const duration = snapshot.snapshotProblemText ? ` ${snapshot.snapshotProblemText}` : "";
-  return ` stalled${detail}${duration} `;
-}
-
-function resolveResultPresentation(
-  result: Pick<
-    SubagentResult,
-    "exitCode" | "elapsed" | "summary" | "sessionFile" | "sessionId" | "errorMessage"
-  >,
-  name: string,
-): string {
-  // Name is the persistent handle: the same name steers a running subagent or
-  // resumes a finished one, so follow-ups always reference it.
-  const sessionRef = `\n\nFollow up with subagent_message({ name: "${name}", message: "…" })`;
-
-  if (result.errorMessage) {
-    // Surface provider errors and lost panes as failures, preserving the
-    // specific cause so the orchestrator can decide how to continue.
-    return (
-      `Sub-agent "${name}" failed after ${formatElapsed(result.elapsed)}.\n\n` +
-      `Error: ${result.errorMessage}\n\n` +
-      `The subagent did not finish successfully. You can retry by spawning a new ` +
-      `subagent or resume the session with subagent_message.${sessionRef}`
-    );
-  }
-
-  return result.exitCode !== 0
-    ? `Sub-agent "${name}" failed (exit code ${result.exitCode}).\n\n${result.summary}${sessionRef}`
-    : `Sub-agent "${name}" completed (${formatElapsed(result.elapsed)}).\n\n${result.summary}${sessionRef}`;
-}
-
-const managedRuns = new ManagedRuns({
+/** This runtime's Subagent runs; shared by every registration of the extension. */
+export const subagentRuns = new SubagentRuns({
+  catalog: agentCatalog,
+  childLaunch: new ChildLaunch(SUBAGENTS_DIR, (tool) => toolExtensions.path(tool)),
+  monitor: statusMonitor,
   moduleSignal: getModuleAbortSignal,
-  shellReadyDelayMs: getShellReadyDelayMs,
-  refresh(started) {
-    if (started) {
-      startWidgetRefresh();
-      if (latestPi) startStatusRefresh(latestPi);
-    } else {
-      updateWidget();
-    }
-  },
-  tick(running) {
-    statusMonitor.observe(running, Date.now());
-    deliverPendingQuestion(running);
-  },
-  present: resolveResultPresentation,
-  sendMessage: (...args) => latestPi?.sendMessage(...args),
+  refresh: (started) => display.refresh(started),
 });
-const runningSubagents = managedRuns.running;
+const display = new RunDisplay(subagentRuns.running, statusMonitor, statusConfig);
 
-// When this extension is loaded inside a subagent that itself spawns children
-// (e.g. a worker delegating to scout/researcher), `subagent-done.ts` runs in the
-// same process and needs to know whether this session still has children in
-// flight — so it can suppress auto-exit and keep the session open until they all
-// report back. Expose a live count through a process-global symbol that both
-// modules share. (subagent-done.ts reads it; if absent it assumes zero.)
-const RUNNING_CHILDREN_COUNT_KEY = Symbol.for("pi-subagents/running-children-count");
-(globalThis as any)[RUNNING_CHILDREN_COUNT_KEY] = () => runningSubagents.size;
+// When this extension is loaded inside a subagent that itself spawns children,
+// `subagent-done.ts` keeps the session open until they all report back.
+publishRunningChildren(() => subagentRuns.running.size);
 
-// ── Widget management ──
-
-/** Latest ExtensionContext from session_start, used for widget updates. */
-let latestCtx: ExtensionContext | null = null;
-/** Latest ExtensionAPI, used to deliver ask_question notifications from the watcher. */
-let latestPi: ExtensionAPI | null = null;
-
-/** Interval timer for widget re-renders. */
-let widgetInterval: ReturnType<typeof setInterval> | null = null;
-
-/** Interval timer for status transition checks. */
-let statusInterval: ReturnType<typeof setInterval> | null = null;
-
-function formatElapsedMMSS(startTime: number): string {
-  const seconds = Math.floor((Date.now() - startTime) / 1000);
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-const ACCENT = "\x1b[38;2;77;163;255m";
-const RST = "\x1b[0m";
-
-/**
- * Build a bordered content line: │left          right│
- * Left content is truncated if needed, right is preserved, padded to fill width.
- */
-function borderLine(left: string, right: string, width: number): string {
-  if (width <= 0) return "";
-  if (width === 1) return `${ACCENT}│${RST}`;
-
-  // width = total visible chars for the whole line including │ and │
-  const contentWidth = Math.max(0, width - 2); // space inside the two │ chars
-  const rightVis = visibleWidth(right);
-
-  // If the status chunk alone is too wide, prefer preserving it in compact form
-  // rather than overflowing the terminal.
-  if (rightVis >= contentWidth) {
-    const truncRight = truncateToWidth(right, contentWidth);
-    const rightPad = Math.max(0, contentWidth - visibleWidth(truncRight));
-    return `${ACCENT}│${RST}${truncRight}${" ".repeat(rightPad)}${ACCENT}│${RST}`;
-  }
-
-  const maxLeft = Math.max(0, contentWidth - rightVis);
-  const truncLeft = truncateToWidth(left, maxLeft);
-  const leftVis = visibleWidth(truncLeft);
-  const pad = Math.max(0, contentWidth - leftVis - rightVis);
-  return `${ACCENT}│${RST}${truncLeft}${" ".repeat(pad)}${right}${ACCENT}│${RST}`;
-}
-
-/**
- * Build the bordered top line: ╭─ Title ──── info ─╮
- * All chars are accounted for within `width`.
- */
-function borderTop(title: string, info: string, width: number): string {
-  if (width <= 0) return "";
-  if (width === 1) return `${ACCENT}╭${RST}`;
-
-  // ╭─ Title ───...─── info ─╮
-  // overhead: ╭─ (2) + space around title (2) + space around info (2) + ─╮ (2) = but we simplify
-  const inner = Math.max(0, width - 2); // inside ╭ and ╮
-  const titlePart = `─ ${title} `;
-  const infoPart = ` ${info} ─`;
-  const fillLen = Math.max(0, inner - titlePart.length - infoPart.length);
-  const fill = "─".repeat(fillLen);
-  const content = `${titlePart}${fill}${infoPart}`.slice(0, inner).padEnd(inner, "─");
-  return `${ACCENT}╭${content}╮${RST}`;
-}
-
-/**
- * Build the bordered bottom line: ╰──────────────────╯
- */
-function borderBottom(width: number): string {
-  if (width <= 0) return "";
-  if (width === 1) return `${ACCENT}╰${RST}`;
-
-  const inner = Math.max(0, width - 2);
-  return `${ACCENT}╰${"─".repeat(inner)}╯${RST}`;
-}
-
-function renderSubagentWidgetLines(agents: RunningSubagent[], width: number): string[] {
-  const count = agents.length;
-  const title = "Subagents";
-  const info = `${count} running`;
-
-  const lines: string[] = [borderTop(title, info, width)];
-
-  for (const agent of agents) {
-    const elapsed = formatElapsedMMSS(agent.startTime);
-    const agentTag = agent.agent ? ` (${agent.agent})` : "";
-    const snapshot = statusMonitor.snapshot(agent, Date.now());
-    const icon = widgetIcon(snapshot.kind);
-    const left = ` ${icon} ${elapsed}  ${agent.name}${agentTag} `;
-    const right = statusConfig.enabled
-      ? formatWidgetRightLabel(snapshot)
-      : agent.cli === "claude"
-        ? " running… "
-        : " starting… ";
-
-    lines.push(borderLine(left, right, width));
-  }
-
-  lines.push(borderBottom(width));
-  return lines;
-}
-
-function updateWidget() {
-  if (!latestCtx?.hasUI) return;
-
-  if (runningSubagents.size === 0) {
-    latestCtx.ui.setWidget("subagent-status", undefined);
-    if (widgetInterval) {
-      clearInterval(widgetInterval);
-      widgetInterval = null;
-      (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
-    }
-    return;
-  }
-
-  latestCtx.ui.setWidget(
-    "subagent-status",
-    (_tui: any, _theme: any) => {
-      return {
-        invalidate() {},
-        render(width: number) {
-          return renderSubagentWidgetLines(Array.from(runningSubagents.values()), width);
-        },
-      };
-    },
-    { placement: "aboveEditor" },
-  );
-}
-
-/**
- * Names claimed by spawns that are mid-launch but not yet registered in
- * `runningSubagents`. Parallel `subagent` tool calls run their synchronous
- * prefix (name defaulting) before any of them finishes `launchSubagent` and
- * registers, so without this they'd all see an empty map and pick the same
- * name. Reserved synchronously when a name is chosen and released once
- * the subagent registers (or its launch fails).
- */
-const reservedNames = new Set<string>();
-
-/**
- * Return `base`, or `base-2`, `base-3`, … so the result is unique within this
- * spawner session. Considers (a) currently-running subagents, (b) names
- * reserved by parallel in-flight spawns, and (c) every name already recorded in
- * the spawner's persistent registry — so a new name never collides with a
- * finished subagent either. This lets `subagent_message({ name })` address any
- * subagent of this session unambiguously, running or finished.
- *
- * `registryNames` is the set of names already taken in the registry (empty when
- * there is no session file / artifact dir yet).
- */
-function uniqueRunningName(base: string, registryNames?: Set<string>): string {
-  const taken = new Set(Array.from(runningSubagents.values()).map((r) => r.name));
-  for (const reserved of reservedNames) taken.add(reserved);
-  if (registryNames) for (const n of registryNames) taken.add(n);
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) n++;
-  return `${base}-${n}`;
-}
-
-function resolveRunningByName(name: string): { running: RunningSubagent } | { error: string } {
-  const requestedName = name.trim();
-  if (!requestedName) {
-    return { error: "Provide the exact display name of a running subagent." };
-  }
-
-  const matches = Array.from(runningSubagents.values()).filter(
-    (running) => running.name === requestedName,
-  );
-  if (matches.length === 1) return { running: matches[0] };
-  if (matches.length === 0) {
-    const names = Array.from(runningSubagents.values()).map((r) => r.name);
-    const hint = names.length
-      ? ` Currently running: ${[...new Set(names)].join(", ")}.`
-      : " No subagents are currently running.";
-    return { error: `No running subagent named "${requestedName}".${hint}` };
-  }
-
-  const candidates = matches.map((running) => `${running.name} [${running.id}]`).join(", ");
-  return { error: `Ambiguous subagent name "${requestedName}". Matches: ${candidates}` };
-}
-
-/**
- * Type a follow-up message into a running subagent's live pane. Newlines are
- * collapsed to spaces because each newline submits a turn in the child's TUI
- * editor; a multi-line message would otherwise fire as several partial turns.
- */
-function steerSubagent(
-  running: RunningSubagent,
-  message: string,
-  send: (surface: string, command: string) => void = sendCommand,
-): { ok: true } | { error: string } {
-  const flattened = message.replace(/\s*\n\s*/g, " ").trim();
-  try {
-    send(running.surface, flattened);
-    return { ok: true };
-  } catch (error: any) {
-    return {
-      error:
-        `Failed to deliver message to subagent "${running.name}" via tmux: ` +
-        `${error?.message ?? String(error)}`,
-    };
-  }
-}
-
-function handleSubagentSteer(
-  params: { name?: string; message?: string },
-  send: (surface: string, command: string) => void = sendCommand,
-) {
-  const message = params.message?.trim();
-  if (!message) {
-    const err = "`message` is required to steer a running subagent.";
-    return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-  }
-
-  const resolved = resolveRunningByName(params.name ?? "");
-  if ("error" in resolved) {
-    return {
-      content: [{ type: "text" as const, text: resolved.error }],
-      details: { error: resolved.error },
-    };
-  }
-
-  const running = resolved.running;
-  const now = Date.now();
-  statusMonitor.observe(running, now);
-
-  const steer = steerSubagent(running, message, send);
-  if ("error" in steer) {
-    return {
-      content: [{ type: "text" as const, text: steer.error }],
-      details: { error: steer.error, id: running.id, name: running.name },
-    };
-  }
-
-  statusMonitor.messageDelivered(running, now);
-  updateWidget();
-
+function refusal(outcome: RunRefusal) {
+  const { error, reason, ...handle } = outcome;
   return {
-    content: [
-      {
-        type: "text" as const,
-        text:
-          `Message delivered to running subagent "${running.name}". It picks this up at its next ` +
-          `turn boundary. If it exits, its result still arrives as a steer message.`,
-      },
-    ],
-    details: { id: running.id, name: running.name, status: "steered" },
+    content: [{ type: "text" as const, text: error }],
+    details: { error: reason ?? error, ...handle },
   };
 }
 
-function startStatusRefresh(pi: ExtensionAPI) {
-  if (!statusConfig.enabled || statusInterval) return;
-
-  statusInterval = setInterval(() => {
-    if (runningSubagents.size === 0) {
-      if (statusInterval) {
-        clearInterval(statusInterval);
-        statusInterval = null;
-        (globalThis as any)[STATUS_INTERVAL_KEY] = null;
-      }
-      return;
-    }
-
-    const { widgetChanged, notification } = statusMonitor.refresh(
-      runningSubagents.values(),
-      Date.now(),
-    );
-    if (widgetChanged) updateWidget();
-
-    if (notification) {
-      pi.sendMessage(
-        {
-          customType: "subagent_status",
-          content: notification.content,
-          display: true,
-          details: { lines: notification.lines, overflow: notification.overflow },
-        },
-        { triggerTurn: true, deliverAs: "steer" },
-      );
-    }
-  }, 1000);
-
-  (globalThis as any)[STATUS_INTERVAL_KEY] = statusInterval;
-}
-
-export const __test__ = {
-  agentCatalog,
-  resolveSubagentPaths,
-  getDefaultSessionDirFor,
-  borderLine,
-  getShellReadyDelayMs,
-  renderSubagentWidgetLines,
-  resolveEffectiveInteractive,
-  formatWidgetRightLabel,
-  getToolExtensionPath,
-  resolveRunningByName,
-  uniqueRunningName,
-  reservedNames,
-  steerSubagent,
-  handleSubagentSteer,
-  resolveResultPresentation,
-  runningSubagents,
-  formatElapsed,
-  formatTokens,
-  formatContextUsage,
-  contextWindowFor,
-  formatUsageSegments,
-  widgetIcon,
-};
-
-function startWidgetRefresh() {
-  if (widgetInterval) return;
-  updateWidget(); // immediate first render
-  widgetInterval = setInterval(() => {
-    updateWidget();
-  }, 1000);
-  (globalThis as any)[WIDGET_INTERVAL_KEY] = widgetInterval;
-}
-
-/**
- * Prepare an initial subagent session and its launch/result policies.
- * ManagedRuns owns the pane, registration, supervision, and delivery.
- */
-async function launchSubagent(
-  params: typeof SubagentParams.static,
-  ctx: {
-    sessionManager: {
-      getSessionFile(): string | null;
-      getSessionId(): string;
-      getSessionDir(): string;
-    };
-    cwd: string;
-    modelRegistry: Pick<ExtensionContext["modelRegistry"], "getAvailable">;
-    model?: { provider: string; id: string };
-  },
-): Promise<RunningSubagent> {
-  const startTime = Date.now();
-  const id = Math.random().toString(16).slice(2, 10);
-
-  const agentDefs = params.agent ? agentCatalog.loadProfile(params.agent) : null;
-  const { effectiveCwd, localAgentDir, effectiveAgentDir } = resolveSubagentPaths(
-    params,
-    agentDefs,
-  );
-  const childModel = await resolveChildModel({
-    parent: parentModel(ctx),
-    requested: params.model,
-    thinking: params.thinking,
-    profile: agentDefs,
-    sharedAgentDir: resolve(effectiveAgentDir) === resolve(getAgentConfigDir()),
-    available: () => ctx.modelRegistry.getAvailable(),
-    scoped: scopedModels(ctx),
-  });
-  if ("error" in childModel) throw new Error(childModel.error);
-  const { model, thinking } = childModel;
-  const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
-
-  const sessionFile = ctx.sessionManager.getSessionFile();
-  if (!sessionFile) throw new Error("No session file");
-  const sessionId = ctx.sessionManager.getSessionId();
-  const artifactDir = getArtifactDir(ctx.sessionManager.getSessionDir(), sessionId);
-
-  const targetCwdForSession = effectiveCwd ?? ctx.cwd;
-  const sessionDir = getDefaultSessionDirFor(targetCwdForSession, effectiveAgentDir);
-
-  // Generate a deterministic session file path for this subagent.
-  // This eliminates race conditions when multiple agents launch simultaneously —
-  // each agent knows exactly which file is theirs.
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23) + "Z";
-  const uuid = [
-    id,
-    Math.random().toString(16).slice(2, 10),
-    Math.random().toString(16).slice(2, 10),
-    Math.random().toString(16).slice(2, 6),
-  ].join("-");
-  const subagentSessionFile = join(sessionDir, `${timestamp}_${uuid}.jsonl`);
-
-  const sessionMode = agentDefs?.sessionMode ?? "standalone";
-
-  if (sessionMode !== "standalone") {
-    seedSubagentSessionFile({
-      mode: sessionMode,
-      parentSessionFile: sessionFile,
-      childSessionFile: subagentSessionFile,
-      childCwd: targetCwdForSession,
-    });
-  }
-
-  const activityFile = getSubagentActivityFile(artifactDir, id);
-  mkdirSync(dirname(activityFile), { recursive: true });
-  const cli = agentDefs?.cli;
-  const sentinelFile = cli === "claude" ? `/tmp/pi-claude-${id}-done` : undefined;
-  return managedRuns.launch(
-    {
-      id,
-      name: params.name,
-      task: params.task,
-      agent: params.agent,
-      startTime,
-      sessionFile: subagentSessionFile,
-      parentArtifactDir: artifactDir,
-      ...(cli === "claude" ? { cli, sentinelFile } : { activityFile }),
-      interactive: effectiveInteractive,
-      statusState: createStatusState({
-        source: cli === "claude" ? "claude" : "pi",
-        startTimeMs: startTime,
-      }),
-    },
-    { kind: "initial" },
-    (running) => {
-      return childLaunch.prepare(
-        {
-          kind: "initial",
-          profile: agentDefs,
-          model,
-          thinking,
-          cwd: effectiveCwd,
-          agentDir:
-            localAgentDir && existsSync(localAgentDir)
-              ? localAgentDir
-              : (process.env.PI_CODING_AGENT_DIR ?? null),
-        },
-        running,
-      );
-    },
-    (running) => {
-      // Persist the handle before supervision; registration failures also clean up.
-      return registerName(artifactDir, running.name, {
-        sessionFile: running.sessionFile,
-        sessionId: getSessionId(running.sessionFile),
-      });
-    },
-  );
-}
-
-/**
- * Detect an `ask_question` signal from a still-running subagent and notify the
- * orchestrator without ending the subagent. Each subagent has its own
- * `${sessionFile}.ask` file and its own watcher, so parallel questions from
- * multiple subagents are delivered independently. The file is deleted after
- * delivery so it fires once per question (a subagent may ask again later).
- */
-function deliverPendingQuestion(running: RunningSubagent): void {
-  const askFile = `${running.sessionFile}.ask`;
-  let payload: any = null;
-  try {
-    if (!existsSync(askFile)) return;
-    payload = JSON.parse(readFileSync(askFile, "utf-8"));
-  } catch {
-    // Malformed/partway-written file — drop it and move on.
-  }
-  try {
-    unlinkSync(askFile);
-  } catch {}
-  if (!payload?.question) return;
-
-  const name = running.name; // unique per session (deduped at spawn) — targets the reply
-  const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
-  const elapsed = Math.floor((Date.now() - running.startTime) / 1000);
-  const replyHint = `\n\nReply with subagent_message({ name: "${name}", message: "…" }) — the same name works whether it is still running or has since exited. It stays open until you reply.`;
-
-  latestPi?.sendMessage(
-    {
-      customType: "subagent_question",
-      content: `Sub-agent "${name}" asks (${formatElapsed(elapsed)}):\n\n${payload.question}${replyHint}`,
-      display: true,
-      details: {
-        name,
-        agent: running.agent,
-        question: payload.question,
-        ...(sessionId ? { sessionId } : {}),
-      },
-    },
-    { triggerTurn: true, deliverAs: "steer" },
-  );
-}
-
-function completedLegacyRun(
-  ctx: ExtensionContext,
-  artifactDir: string,
-  name: string,
-  sessionFile: string,
-): boolean {
-  // Pre-v2 successful cleanup removed ownership rather than retaining a
-  // tombstone. Recover only an old run whose latest launch completed; a later
-  // launch acknowledgement invalidates that evidence. Modern provenance is
-  // durable independently of the claim, so this never excuses a lost v2 owner.
-  try {
-    if (existsSync(`${sessionFile}.owner.json`) || existsSync(`${sessionFile}.owner-v2`))
-      return false;
-    let finished = false;
-    let scriptFile: string | undefined;
-    for (const entry of ctx.sessionManager.getBranch?.() ?? []) {
-      const details =
-        entry.type === "custom_message"
-          ? entry.details
-          : entry.type === "message" && entry.message.role === "toolResult"
-            ? entry.message.details
-            : undefined;
-      if (!details || typeof details !== "object") continue;
-      const record = details as Record<string, unknown>;
-      if (record.name !== name || record.sessionFile !== sessionFile) continue;
-      if (entry.type === "custom_message" && entry.customType === "subagent_result") {
-        finished = Number.isInteger(record.exitCode);
-      } else if (
-        entry.type === "message" &&
-        entry.message.role === "toolResult" &&
-        ["subagent", "subagent_message"].includes(entry.message.toolName) &&
-        record.status === "started"
-      ) {
-        finished = false;
-        if (typeof record.launchScriptFile === "string") scriptFile = record.launchScriptFile;
-      }
-    }
-    if (!finished || !scriptFile) return false;
-    const scoped = relative(resolve(artifactDir), resolve(scriptFile));
-    if (scoped.startsWith("..") || isAbsolute(scoped)) return false;
-    const script = readFileSync(scriptFile, "utf8");
-    return (
-      script.includes(`# Session: ${sessionFile}\n`) &&
-      !script.includes("PI_SUBAGENT_WRITER_TOKEN=")
-    );
-  } catch {
-    return false; // Missing or ambiguous evidence is not migration authority.
-  }
-}
-
 export default function subagentsExtension(pi: ExtensionAPI) {
-  latestPi = pi;
+  subagentRuns.attach(pi);
+  display.attach(pi);
   // Capture the UI context for widget updates
   pi.on("session_start", async (_event, ctx) => {
-    latestCtx = ctx;
+    display.attachContext(ctx);
     // pi runs multiple sessions in one process. A prior session's shutdown
     // aborts the shared module poll-abort controller; install a fresh one so
     // subagents spawned in this session aren't watched against a dead signal.
@@ -988,43 +146,21 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     if (!prevAbort || prevAbort.signal.aborted) {
       (globalThis as any)[POLL_ABORT_KEY] = new AbortController();
     }
-    // Rebuild supervision only from this session's durable registry, never from
-    // a global pane/session scan. Recall does not relaunch the child process.
-    const artifactDir = getArtifactDir(
-      ctx.sessionManager.getSessionDir(),
-      ctx.sessionManager.getSessionId(),
-    );
-    for (const [name, entry] of Object.entries(readNameRegistry(artifactDir))) {
-      try {
-        if (typeof entry?.sessionFile !== "string") continue;
-        await managedRuns.recall(artifactDir, name, entry.sessionFile);
-      } catch (error) {
-        ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
-      }
-    }
+    await subagentRuns.recallAll(ctx, (message) => ctx.ui.notify(message, "warning"));
   });
 
   // Clean up on session shutdown
   pi.on("session_shutdown", (_event, _ctx) => {
-    if (widgetInterval) {
-      clearInterval(widgetInterval);
-      widgetInterval = null;
-      (globalThis as any)[WIDGET_INTERVAL_KEY] = null;
-    }
-    if (statusInterval) {
-      clearInterval(statusInterval);
-      statusInterval = null;
-      (globalThis as any)[STATUS_INTERVAL_KEY] = null;
-    }
+    display.dispose();
     const moduleAbort = (globalThis as any)[POLL_ABORT_KEY] as AbortController | undefined;
     if (moduleAbort) moduleAbort.abort();
-    managedRuns.dispose();
+    subagentRuns.dispose();
   });
 
   // The spawning tools are always registered here. Whether a child process can
   // actually see/use them is governed by the parent's `--tools` allowlist and
   // by which extensions are loaded into the child (default-deny --no-extensions
-  // + explicit -e). See launchSubagent().
+  // + explicit -e). See ChildLaunch.
 
   // ── subagent tool ──
   pi.registerTool({
@@ -1035,124 +171,22 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     parameters: SubagentParams,
 
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      // Prevent self-spawning (e.g. planner spawning another planner)
-      const currentAgent = process.env.PI_SUBAGENT_AGENT;
-      if (params.agent && currentAgent && params.agent === currentAgent) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `You are the ${currentAgent} agent — do not start another ${currentAgent}. You were spawned to do this work yourself. Complete the task directly.`,
-            },
-          ],
-          details: { error: "self-spawn blocked" },
-        };
-      }
-
-      // Strict whitelist at every depth. The caller's permitted set is:
-      //   • a restricted subagent (PI_SUBAGENT_ALLOWED) → only its pinned agents;
-      //   • a top-level session → every discoverable agent, including hidden profiles.
-      // Every spawn must name an agent in that set. Without this guard a missing
-      // or unknown `agent` silently launches an unrestricted, full-toolset child.
-      const { names: permittedAgents, restricted } = agentCatalog.permittedNames();
-      const permittedSet = new Set(permittedAgents);
-      const permittedList = permittedAgents.join(", ") || "(none)";
-
-      if (!params.agent) {
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                `You must specify which agent to spawn via the "agent" field. ` +
-                `Available agents: ${permittedList}.`,
-            },
-          ],
-          details: { error: "agent required" },
-        };
-      } else if (!permittedSet.has(params.agent)) {
-        return {
-          content: [
-            {
-              type: "text",
-              text:
-                `You may not spawn the "${params.agent}" agent — it is not ` +
-                `${restricted ? "in your allowlist" : "a known agent"}. ` +
-                `Available agents: ${permittedList}.`,
-            },
-          ],
-          details: {
-            error: restricted ? "agent not in allowlist" : "unknown agent",
-          },
-        };
-      }
-
-      // Validate prerequisites (need mux + a session file to derive the
-      // artifact dir that hosts this session's name registry).
-      if (!isMuxAvailable()) {
-        return muxUnavailableResult();
-      }
-
-      if (!ctx.sessionManager.getSessionFile()) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: "Error: no session file. Start pi with a persistent session to use subagents.",
-            },
-          ],
-          details: { error: "no session file" },
-        };
-      }
-
-      // This spawner session's artifact dir hosts its persistent name
-      // registry (artifacts/<parentSessionId>/subagent-registry.json).
-      const parentArtifactDir = getArtifactDir(
-        ctx.sessionManager.getSessionDir(),
-        ctx.sessionManager.getSessionId(),
-      );
-
-      // Default the pane label to the agent name when omitted,
-      // disambiguating against running subagents, in-flight reservations, and
-      // every name already in the registry — so names stay unique across the
-      // whole session, running or finished. Reserve the chosen name
-      // synchronously (before any await) so parallel spawns don't collide.
-      const registryNames = new Set(Object.keys(readNameRegistry(parentArtifactDir)));
-      params.name = uniqueRunningName(params.name?.trim() || params.agent, registryNames);
-      const reservedName = params.name;
-      reservedNames.add(reservedName);
-
-      // Launch the subagent (creates pane, sends command). Release the name
-      // reservation once it registers in runningSubagents (or launch fails) —
-      // from then on uniqueRunningName tracks it via the running map.
-      let running: RunningSubagent;
-      try {
-        running = await launchSubagent(params, ctx);
-      } finally {
-        reservedNames.delete(reservedName);
-      }
-
-      // Return immediately
+      const outcome = await subagentRuns.spawn(params, ctx);
+      if ("error" in outcome) return refusal(outcome);
+      const { status, ...run } = outcome;
+      params.name = run.name; // The call renders with the unique handle.
       return {
         content: [
           {
             type: "text",
             text:
-              `Sub-agent "${params.name}" launched and is now running in the background. ` +
+              `Sub-agent "${run.name}" launched and is now running in the background. ` +
               `Do NOT generate or assume any results — you have no idea what the sub-agent will do or produce. ` +
               `The results will be delivered to you automatically as a steer message when the sub-agent finishes. ` +
               `Until then, move on to other work or tell the user you're waiting.`,
           },
         ],
-        details: {
-          id: running.id,
-          name: params.name,
-          task: params.task,
-          agent: params.agent,
-          sessionFile: running.sessionFile,
-          launchScriptFile: running.launchScriptFile,
-          status: "started",
-        },
+        details: { ...run, status },
       };
     },
 
@@ -1228,27 +262,12 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     parameters: Type.Object({}),
 
     async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
-      const list = agentCatalog.listVisible();
-
-      let modelsLine = "";
-      try {
-        const available = await ctx?.modelRegistry?.getAvailable();
-        if (available?.length) {
-          const { provider, family, models } = listChildModels(
-            parentModel(ctx),
-            available,
-            scopedModels(ctx),
-          );
-          if (models.length) {
-            modelsLine =
-              `Models usable as subagent model overrides${provider ? ` (session provider ${provider})` : ""}: ` +
-              `${models.join(", ")}. Allowed providers: ${family?.join(", ") ?? "unknown"}; ` +
-              "omit model to inherit the parent's current model when the profile has none.";
-          }
-        }
-      } catch {
-        // Listing is best-effort; spawn-time validation remains authoritative.
-      }
+      const { agents: list, models } = await subagentRuns.list(ctx);
+      const modelsLine = models?.models.length
+        ? `Models usable as subagent model overrides${models.provider ? ` (session provider ${models.provider})` : ""}: ` +
+          `${models.models.join(", ")}. Allowed providers: ${models.family?.join(", ") ?? "unknown"}; ` +
+          "omit model to inherit the parent's current model when the profile has none."
+        : "";
 
       if (list.length === 0) {
         return {
@@ -1360,143 +379,25 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     },
 
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const requestedName = params.name?.trim();
-      if (!requestedName) {
-        const err = "Provide the subagent's `name` to steer (if running) or resume (if finished).";
-        return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-      }
-
-      if (!isMuxAvailable()) {
-        return muxUnavailableResult();
-      }
-
-      const parentArtifactDir = getArtifactDir(
-        ctx.sessionManager.getSessionDir(),
-        ctx.sessionManager.getSessionId(),
-      );
-      const entry = resolveNameInRegistry(parentArtifactDir, requestedName);
-      // Retry recall here as well: startup may have encountered a busy launch
-      // lock. Never fall through to dispatch when ownership cannot be proven.
-      // Never steer/resume an old child outside this session's provider family.
-      const familyRefusal = (sessionFile: string) => {
-        const error = childModelFamilyError(
-          parentModel(ctx),
-          readSubagentLoadout(sessionFile)?.model,
-        );
-        if (!error) return null;
-        const message = `Error: ${error}`;
-        return { content: [{ type: "text" as const, text: message }], details: { error: message } };
-      };
-      if (entry) {
-        const refusal = familyRefusal(entry.sessionFile);
-        if (refusal) return refusal;
-        try {
-          await managedRuns.recall(parentArtifactDir, requestedName, entry.sessionFile);
-        } catch (error) {
-          if (!(error instanceof RunOwnershipError)) throw error;
-          return {
-            content: [{ type: "text" as const, text: error.message }],
-            details: { error: error.message },
-          };
-        }
-      }
-
-      // ── Steer a running subagent ──
-      // A name that matches a currently-running subagent always steers it.
-      const runningMatch = Array.from(runningSubagents.values()).find(
-        (r) => r.name === requestedName,
-      );
-      if (runningMatch) {
-        // The registry can disappear while a live handle remains in memory.
-        const refusal = familyRefusal(runningMatch.sessionFile);
-        if (refusal) return refusal;
-        return handleSubagentSteer({ name: requestedName, message: params.message });
-      }
-
-      // ── Resume a finished session by name ──
-      const message = params.message;
-      const name = requestedName; // identity preservation: the resumed run reclaims its name
-      const startTime = Date.now();
-      const id = Math.random().toString(16).slice(2, 10);
-
-      // Resolve the name to its session file via this session's registry.
-      if (!entry) {
-        const known = Object.keys(readNameRegistry(parentArtifactDir));
-        const err =
-          `No subagent named "${requestedName}" in this session. ` +
-          (known.length > 0
-            ? `Known subagents: ${known.join(", ")}.`
-            : "No subagents have been spawned in this session yet.");
-        return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-      }
-
-      const sessionPath = entry.sessionFile;
-      if (!sessionPath || !existsSync(sessionPath)) {
-        const err =
-          `Subagent "${requestedName}" is registered but its session file is gone ` +
-          `(${sessionPath}). It cannot be resumed. Spawn a fresh subagent instead.`;
-        return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-      }
-
-      // Reconstruct the sandbox from the snapshot written at spawn time.
-      // Without it we cannot safely resume: relaunching bare would load every
-      // global extension + the full toolset. Refuse rather than escalate.
-      const loadout = readSubagentLoadout(sessionPath);
-      if (!loadout) {
-        const err =
-          `Cannot safely resume "${requestedName}": no sandbox snapshot found for this session ` +
-          `(it predates sandboxed resume, or its .loadout.json sidecar was removed). ` +
-          `Resuming would relaunch with all global extensions and the full toolset, so this is refused. ` +
-          `Re-run the task as a fresh subagent instead.`;
-        return { content: [{ type: "text" as const, text: err }], details: { error: err } };
-      }
-
-      const resumedSessionId = entry.sessionId ?? getSessionId(sessionPath) ?? requestedName;
-
-      const artifactDir = parentArtifactDir;
-      const activityFile = getSubagentActivityFile(artifactDir, id);
-      mkdirSync(dirname(activityFile), { recursive: true });
-      let running: RunningSubagent;
-      try {
-        running = await managedRuns.launch(
-          {
-            id,
-            name,
-            task: message,
-            agent: loadout.agent ?? undefined,
-            startTime,
-            sessionFile: sessionPath,
-            parentArtifactDir,
-            activityFile,
-            // Follow-ups are autonomous even when the initial run was user-driven.
-            interactive: false,
-            statusState: createStatusState({ source: "pi", startTimeMs: startTime }),
-          },
-          {
-            kind: "resume",
-            sessionId: resumedSessionId,
-            completedLegacyRun: completedLegacyRun(ctx, parentArtifactDir, name, sessionPath),
-          },
-          (running) => childLaunch.prepare({ kind: "resume", loadout }, running),
-        );
-      } catch (error) {
-        if (!(error instanceof RunOwnershipError)) throw error;
+      const outcome = await subagentRuns.message(params.name, params.message, ctx);
+      if ("error" in outcome) return refusal(outcome);
+      if (outcome.status === "steered") {
         return {
-          content: [{ type: "text" as const, text: error.message }],
-          details: { error: error.message },
+          content: [
+            {
+              type: "text" as const,
+              text:
+                `Message delivered to running subagent "${outcome.name}". It picks this up at its next ` +
+                `turn boundary. If it exits, its result still arrives as a steer message.`,
+            },
+          ],
+          details: { id: outcome.id, name: outcome.name, status: outcome.status },
         };
       }
-
+      const { status, ...run } = outcome;
       return {
-        content: [{ type: "text", text: `Session "${name}" resumed.` }],
-        details: {
-          id,
-          name,
-          sessionId: resumedSessionId,
-          sessionFile: sessionPath,
-          launchScriptFile: running.launchScriptFile,
-          status: "started",
-        },
+        content: [{ type: "text", text: `Session "${run.name}" resumed.` }],
+        details: { ...run, status },
       };
     },
   });
@@ -1585,18 +486,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         }
 
         const rawContent = typeof message.content === "string" ? message.content : "";
-
-        // Clean summary (remove follow-up ref and leading label for display)
-        const summary = rawContent
-          .replace(/\n\nFollow up with subagent_message[\s\S]+$/, "")
-          .replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
-          .replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
-          .replace(
-            new RegExp(
-              `^Sub-agent "${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" failed after ${elapsed}\\.\\n\\n`,
-            ),
-            "",
-          );
+        // The result body, without the headline and follow-up hint around it.
+        const summary = resultBody(rawContent, { ...details, name, exitCode });
 
         // Build content for the box
         const contentLines = [header];

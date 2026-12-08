@@ -397,10 +397,17 @@ are resolved at call time; only child permissions are pinned.
 enabled-model scoping, stale Codex-LB pin migration, thinking validation, the
 steering/resume family guard and provider shim selection.
 
+`SubagentRuns` in `runs.ts` owns spawn, message (steer or resume) and list:
+name reservation, loadout resolution and one launch path for initial and resumed
+runs, returning structured outcomes that `index.ts` turns into tool results.
+`ManagedRuns` in `managed-run.ts` owns panes, ownership, supervision and delivery.
+`presentation.ts` writes result messages and the widget; the result renderer
+unwraps the same presentation rather than parsing its wording separately.
+
 `RunStatusMonitor` in `status.ts` owns activity interpretation, timestamp/sequence
 fencing, successful-send overrides, and capped stall/recovery notifications. Its
-explicit-time operations leave timers, widget rendering, and Pi message delivery
-in `index.ts`; supervision still observes activity when status notifications are
+explicit-time operations leave timers and widget updates to `RunDisplay` in
+`display.ts`; supervision still observes activity when status notifications are
 disabled. Interactive children update status without waking the parent.
 
 `child-launch.ts` owns child commands, sandbox snapshot/replay, and task handoff

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import subagents, {
-  __test__,
+  subagentRuns,
 } from "../../home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/index.ts";
 import { inspectSubagentWriterLease } from "../../home-manager/modules/ai/pi-base/extensions/interactive-subagents/pi-extension/subagents/session.ts";
 
@@ -74,9 +74,9 @@ export default function (pi: ExtensionAPI) {
     };
     const waitForCleanup = async (id: string) => {
       const deadline = Date.now() + 4000;
-      while (__test__.runningSubagents.has(id) && Date.now() < deadline)
+      while (subagentRuns.running.has(id) && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 10));
-      if (__test__.runningSubagents.has(id)) throw new Error(`Run ${id} did not settle`);
+      if (subagentRuns.running.has(id)) throw new Error(`Run ${id} did not settle`);
     };
     const owner = (session: string) => JSON.parse(readFileSync(`${session}.owner.json`, "utf8"));
     const writerState = (session: string) => {
@@ -264,12 +264,12 @@ export default function (pi: ExtensionAPI) {
         results.throwingOwner = owner(throwing.details.sessionFile);
         await event("session_shutdown");
         await event("session_start");
-        results.throwingRecall = __test__.runningSubagents.get(throwing.details.id) ?? null;
+        results.throwingRecall = subagentRuns.running.get(throwing.details.id) ?? null;
         mode("healthy");
         const cancel = await spawn("cancelled");
         // Legacy internal cancellation coverage: no public cancel capability
         // exists, and the acknowledgement tool's signal does not own the run.
-        __test__.runningSubagents.get(cancel.details.id)!.abortController!.abort();
+        subagentRuns.running.get(cancel.details.id)!.abortController!.abort();
         await waitForDelivery(3);
         results.deliveryAttempts = deliveryAttempts;
       }

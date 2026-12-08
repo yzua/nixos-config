@@ -18,6 +18,7 @@ import { Type } from "@sinclair/typebox";
 import { writeFileSync } from "node:fs";
 import { createSubagentActivityRecorder } from "./activity.ts";
 import { writeSubagentWriterLease } from "./session.ts";
+import { runningChildrenCount } from "./running-children.ts";
 
 export function shouldMarkUserTookOver(agentStarted: boolean): boolean {
   return agentStarted;
@@ -26,28 +27,14 @@ export function shouldMarkUserTookOver(agentStarted: boolean): boolean {
 /**
  * Number of child subagents this session itself still has in flight.
  *
- * When this extension is loaded inside a subagent that can spawn its own
- * children (e.g. a worker delegating to scout/researcher), `index.ts` runs in
- * the same process and publishes a live count through a shared process-global
- * symbol. A subagent that spawns children and then writes a "waiting for
- * results" message would otherwise auto-exit the instant that turn ends —
- * killing the session before its children report back. Reading this count lets
+ * A subagent that spawns children and then writes a "waiting for results"
+ * message would otherwise auto-exit the instant that turn ends — killing the
+ * session before its children report back. Reading this count lets
  * `agent_settled` keep the session open until every child has finished and its
- * result has been delivered.
- *
- * Returns 0 when the spawning tools aren't loaded (scout/researcher, or a
- * standalone session), so those agents auto-exit exactly as before.
+ * result has been delivered. It is 0 when the spawning tools aren't loaded
+ * (scout/researcher, or a standalone session).
  */
-export function runningChildrenCount(): number {
-  const fn = (globalThis as any)[Symbol.for("pi-subagents/running-children-count")];
-  if (typeof fn !== "function") return 0;
-  try {
-    const n = fn();
-    return typeof n === "number" && n > 0 ? n : 0;
-  } catch {
-    return 0;
-  }
-}
+export { runningChildrenCount };
 
 export function shouldAutoExitOnAgentSettled(
   _userTookOver: boolean,

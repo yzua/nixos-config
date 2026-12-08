@@ -50,6 +50,24 @@ import {
 import subagentDoneExtension from "../pi-extension/subagents/subagent-done.ts";
 import { ChildLaunch } from "../pi-extension/subagents/child-launch.ts";
 import { AgentCatalog } from "../pi-extension/subagents/agent-catalog.ts";
+import {
+  borderLine,
+  contextWindowFor,
+  formatContextUsage,
+  formatTokens,
+  formatUsageSegments,
+  presentResult,
+  renderSubagentWidgetLines,
+  widgetIcon,
+} from "../pi-extension/subagents/presentation.ts";
+import {
+  agentConfigDir,
+  getShellReadyDelayMs,
+  resolveEffectiveInteractive,
+  SubagentRuns,
+} from "../pi-extension/subagents/runs.ts";
+import { RunStatusMonitor } from "../pi-extension/subagents/status.ts";
+import { ToolExtensions } from "../pi-extension/subagents/tool-extensions.ts";
 const bundledCatalog = new AgentCatalog(() => ({
   package: fileURLToPath(new URL("../agents", import.meta.url)),
   global: fileURLToPath(new URL("./missing-global", import.meta.url)),
@@ -57,6 +75,30 @@ const bundledCatalog = new AgentCatalog(() => ({
 }));
 
 // --- Helpers ---
+
+const subagentsDir = fileURLToPath(new URL("../pi-extension/subagents", import.meta.url));
+const toolExtensionPath = (tool: string) =>
+  new ToolExtensions(join(subagentsDir, "index.ts"), subagentsDir, agentConfigDir).path(tool);
+const widgetMonitor = new RunStatusMonitor({ lineLimit: 4 });
+const renderWidget = (agents: any[], width: number) =>
+  renderSubagentWidgetLines(
+    agents,
+    width,
+    (agent) => widgetMonitor.snapshot(agent, Date.now()),
+    true,
+  );
+
+function createRuns(sendCommand: (surface: string, command: string) => void = () => {}) {
+  return new SubagentRuns({
+    catalog: bundledCatalog,
+    childLaunch: new ChildLaunch(subagentsDir, () => undefined),
+    monitor: widgetMonitor,
+    moduleSignal: () => new AbortController().signal,
+    refresh() {},
+    sendCommand,
+    isMuxAvailable: () => true,
+  });
+}
 
 function createTestDir(): string {
   return mkdtempSync(join(tmpdir(), "subagents-test-"));
@@ -746,38 +788,21 @@ describe("status.ts", () => {
 });
 
 describe("subagent discovery", () => {
-  const testApi = (subagentsModule as any).__test__;
-
   it("resolveEffectiveInteractive defaults to the inverse of auto-exit", () => {
     // Autonomous agents (auto-exit: true) are NOT interactive — parent gets stall pings.
-    assert.equal(
-      testApi.resolveEffectiveInteractive({ name: "A", task: "T" }, { autoExit: true }),
-      false,
-    );
+    assert.equal(resolveEffectiveInteractive({ autoExit: true }), false);
     // Agents without auto-exit ARE interactive — parent does not receive status transition pings.
-    assert.equal(
-      testApi.resolveEffectiveInteractive({ name: "A", task: "T" }, { autoExit: false }),
-      true,
-    );
-    assert.equal(testApi.resolveEffectiveInteractive({ name: "A", task: "T" }, {}), true);
+    assert.equal(resolveEffectiveInteractive({ autoExit: false }), true);
+    assert.equal(resolveEffectiveInteractive({}), true);
     // Bare spawn with no agent defs (e.g. /iterate fork) is interactive by default.
-    assert.equal(testApi.resolveEffectiveInteractive({ name: "A", task: "T" }, null), true);
+    assert.equal(resolveEffectiveInteractive(null), true);
   });
 
   it("resolveEffectiveInteractive honors explicit frontmatter over the auto-exit default", () => {
     // Autonomous agent that still wants to be treated as interactive.
-    assert.equal(
-      testApi.resolveEffectiveInteractive(
-        { name: "A", task: "T" },
-        { autoExit: true, interactive: true },
-      ),
-      true,
-    );
+    assert.equal(resolveEffectiveInteractive({ autoExit: true, interactive: true }), true);
     // Non-auto-exit agent that opts back into stall pings.
-    assert.equal(
-      testApi.resolveEffectiveInteractive({ name: "A", task: "T" }, { interactive: false }),
-      false,
-    );
+    assert.equal(resolveEffectiveInteractive({ interactive: false }), false);
   });
 
   it("bundled scout/researcher/worker all resolve as non-interactive (auto-exit)", () => {
@@ -785,7 +810,7 @@ describe("subagent discovery", () => {
       const defs = bundledCatalog.loadProfile(name);
       assert.ok(defs, `expected bundled agent ${name} to be discoverable`);
       assert.equal(
-        testApi.resolveEffectiveInteractive({ name, task: "" }, defs),
+        resolveEffectiveInteractive(defs),
         false,
         `${name} should resolve as non-interactive (autonomous, auto-exit)`,
       );
@@ -850,13 +875,13 @@ describe("subagent discovery", () => {
         const extensionDir = join(globalDir, "extensions", "web-fetch");
         mkdirSync(extensionDir, { recursive: true });
         writeFileSync(join(extensionDir, "index.ts"), "export default function () {}\n");
-        assert.equal(testApi.getToolExtensionPath("read"), undefined);
-        assert.equal(testApi.getToolExtensionPath("bash"), undefined);
-        assert.equal(testApi.getToolExtensionPath("web_search"), undefined);
-        assert.equal(testApi.getToolExtensionPath("web_fetch"), join(extensionDir, "index.ts"));
-        assert.ok(testApi.getToolExtensionPath("safe_bash")?.endsWith("tools/safe-bash.ts"));
+        assert.equal(toolExtensionPath("read"), undefined);
+        assert.equal(toolExtensionPath("bash"), undefined);
+        assert.equal(toolExtensionPath("web_search"), undefined);
+        assert.equal(toolExtensionPath("web_fetch"), join(extensionDir, "index.ts"));
+        assert.ok(toolExtensionPath("safe_bash")?.endsWith("tools/safe-bash.ts"));
         // Spawning tools are registered by this extension itself.
-        assert.ok(testApi.getToolExtensionPath("subagent")?.endsWith("index.ts"));
+        assert.ok(toolExtensionPath("subagent")?.endsWith("index.ts"));
       } finally {
         restoreEnvVar("PI_CODING_AGENT_DIR", previous);
       }
@@ -1557,8 +1582,8 @@ describe("subagent interruption", () => {
   });
 
   it("resolves a running subagent by exact name and reports ambiguity", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const runningMap = testApi.runningSubagents as Map<string, any>;
+    const runs = createRuns();
+    const runningMap = runs.running as Map<string, any>;
     runningMap.clear();
 
     try {
@@ -1575,13 +1600,13 @@ describe("subagent interruption", () => {
         makeRunning({ id: "c3", name: "Scout", surface: "c3", sessionFile: "c3.jsonl" }),
       );
 
-      const byName = testApi.resolveRunningByName("Scout");
+      const byName = runs.findRunning("Scout");
       assert.equal(byName.running.id, "c3");
 
-      const ambiguous = testApi.resolveRunningByName("Worker");
+      const ambiguous = runs.findRunning("Worker");
       assert.match(ambiguous.error, /Ambiguous subagent name/);
 
-      const missing = testApi.resolveRunningByName("Ghost");
+      const missing = runs.findRunning("Ghost");
       assert.match(missing.error, /No running subagent named "Ghost"/);
     } finally {
       runningMap.clear();
@@ -1589,117 +1614,114 @@ describe("subagent interruption", () => {
   });
 
   it("uniqueRunningName suffixes defaulted names that collide with running subagents", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const runningMap = testApi.runningSubagents as Map<string, any>;
+    const runs = createRuns();
+    const runningMap = runs.running as Map<string, any>;
     runningMap.clear();
 
     try {
       // No collision: base name is returned untouched.
-      assert.equal(testApi.uniqueRunningName("worker"), "worker");
+      assert.equal(runs.uniqueName("worker"), "worker");
 
       runningMap.set("a1", makeRunning({ id: "a1", name: "worker", surface: "a1" }));
-      assert.equal(testApi.uniqueRunningName("worker"), "worker-2");
+      assert.equal(runs.uniqueName("worker"), "worker-2");
 
       runningMap.set("b2", makeRunning({ id: "b2", name: "worker-2", surface: "b2" }));
-      assert.equal(testApi.uniqueRunningName("worker"), "worker-3");
+      assert.equal(runs.uniqueName("worker"), "worker-3");
 
       // A distinct base is unaffected by the worker collisions.
-      assert.equal(testApi.uniqueRunningName("scout"), "scout");
+      assert.equal(runs.uniqueName("scout"), "scout");
     } finally {
       runningMap.clear();
     }
   });
 
   it("uniqueRunningName also avoids names already taken in the persistent registry", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const runningMap = testApi.runningSubagents as Map<string, any>;
-    const reserved = testApi.reservedNames as Set<string>;
+    const runs = createRuns();
+    const runningMap = runs.running as Map<string, any>;
     runningMap.clear();
-    reserved.clear();
 
     try {
       // A finished subagent's name lives in the registry even though nothing is
       // running — a fresh default must skip it so names stay unique session-wide.
       const registryNames = new Set(["worker", "worker-2"]);
-      assert.equal(testApi.uniqueRunningName("worker", registryNames), "worker-3");
+      assert.equal(runs.uniqueName("worker", registryNames), "worker-3");
       // A name not in the registry (or running/reserved) is unaffected.
-      assert.equal(testApi.uniqueRunningName("scout", registryNames), "scout");
+      assert.equal(runs.uniqueName("scout", registryNames), "scout");
       // An empty registry behaves like before.
-      assert.equal(testApi.uniqueRunningName("worker", new Set()), "worker");
+      assert.equal(runs.uniqueName("worker", new Set()), "worker");
     } finally {
       runningMap.clear();
-      reserved.clear();
     }
   });
 
   it("uniqueRunningName also avoids names reserved by in-flight parallel spawns", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const runningMap = testApi.runningSubagents as Map<string, any>;
-    const reserved = testApi.reservedNames as Set<string>;
+    const runs = createRuns();
+    const runningMap = runs.running as Map<string, any>;
     runningMap.clear();
-    reserved.clear();
 
     try {
       // Simulate the first parallel spawn reserving its default name before it
       // has registered in runningSubagents.
-      reserved.add(testApi.uniqueRunningName("scout")); // "scout"
+      assert.equal(runs.claimName("scout"), "scout");
       // The second spawn, running concurrently, must not reuse it.
-      assert.equal(testApi.uniqueRunningName("scout"), "scout-2");
-      reserved.add("scout-2");
-      assert.equal(testApi.uniqueRunningName("scout"), "scout-3");
+      assert.equal(runs.uniqueName("scout"), "scout-2");
+      runs.claimName("scout");
+      assert.equal(runs.uniqueName("scout"), "scout-3");
+      assert.deepEqual(runs.reservedNames, ["scout", "scout-2"]);
+      runs.releaseName("scout");
+      assert.equal(runs.uniqueName("scout"), "scout");
     } finally {
       runningMap.clear();
-      reserved.clear();
     }
   });
 
   it("steers a running subagent by typing into its pane (newlines flattened)", () => {
-    const testApi = (subagentsModule as any).__test__;
     let sentSurface = "";
     let sentText = "";
     const running = makeRunning();
+    const runs = createRuns((surface: string, text: string) => {
+      sentSurface = surface;
+      sentText = text;
+    });
+    runs.running.set(running.id, running as any);
 
-    const result = testApi.steerSubagent(
-      running,
-      "do this\nthen that",
-      (surface: string, text: string) => {
-        sentSurface = surface;
-        sentText = text;
-      },
-    );
+    const result = runs.steer("Worker", "do this\nthen that");
 
-    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(result, { status: "steered", id: "a1", name: "Worker" });
     assert.equal(sentSurface, "pane-1");
     assert.equal(sentText, "do this then that");
   });
 
   it("returns an explicit error when steering delivery fails", () => {
-    const testApi = (subagentsModule as any).__test__;
     const running = makeRunning();
-
-    const result = testApi.steerSubagent(running, "hi", () => {
+    const runs = createRuns(() => {
       throw new Error("mux write failed");
     });
+    runs.running.set(running.id, running as any);
 
+    const result = runs.steer("Worker", "hi");
+
+    assert.ok("error" in result);
     assert.match(result.error, /Failed to deliver message/);
+    assert.equal(result.id, "a1");
   });
 
   it("requires a message when steering", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const runningMap = testApi.runningSubagents as Map<string, any>;
+    const runs = createRuns();
+    const runningMap = runs.running as Map<string, any>;
     runningMap.clear();
     try {
       runningMap.set("a1", makeRunning());
-      const result = testApi.handleSubagentSteer({ name: "Worker", message: "  " }, () => {});
-      assert.match(result.content[0].text, /`message` is required/);
+      const result = runs.steer("Worker", "  ");
+      assert.ok("error" in result);
+      assert.match(result.error, /`message` is required/);
     } finally {
       runningMap.clear();
     }
   });
 
   it("formats exit code 130 as an ordinary failure", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const presentation = testApi.resolveResultPresentation(
+    const presentation = presentResult(
       {
         exitCode: 130,
         elapsed: 61,
@@ -1723,8 +1745,7 @@ describe("subagent interruption", () => {
     // quickly. With the error sidecar plumbed through, the presentation
     // must call out the failure, include the underlying error, and tell the
     // orchestrator how to recover.
-    const testApi = (subagentsModule as any).__test__;
-    const presentation = testApi.resolveResultPresentation(
+    const presentation = presentResult(
       {
         exitCode: 1,
         elapsed: 14,
@@ -1745,8 +1766,7 @@ describe("subagent interruption", () => {
   });
 
   it("reports pane loss without describing it as retry exhaustion", () => {
-    const testApi = (subagentsModule as any).__test__;
-    const presentation = testApi.resolveResultPresentation(
+    const presentation = presentResult(
       {
         exitCode: 1,
         elapsed: 2,
@@ -1844,14 +1864,10 @@ describe("subagent status renderer", () => {
 
 describe("subagent startup delay", () => {
   it("defaults to 500ms when no env var is set", () => {
-    const testApi = (subagentsModule as any).__test__;
-    assert.ok(testApi, "expected subagents test helpers to be exported");
-    assert.equal(typeof testApi.getShellReadyDelayMs, "function");
-
     const original = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
     delete process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
     try {
-      assert.equal(testApi.getShellReadyDelayMs(), 500);
+      assert.equal(getShellReadyDelayMs(), 500);
     } finally {
       if (original == null) delete process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
       else process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = original;
@@ -1859,14 +1875,10 @@ describe("subagent startup delay", () => {
   });
 
   it("uses PI_SUBAGENT_SHELL_READY_DELAY_MS when it is set", () => {
-    const testApi = (subagentsModule as any).__test__;
-    assert.ok(testApi, "expected subagents test helpers to be exported");
-    assert.equal(typeof testApi.getShellReadyDelayMs, "function");
-
     const original = process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
     process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "2500";
     try {
-      assert.equal(testApi.getShellReadyDelayMs(), 2500);
+      assert.equal(getShellReadyDelayMs(), 2500);
     } finally {
       if (original == null) delete process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS;
       else process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = original;
@@ -1875,14 +1887,10 @@ describe("subagent startup delay", () => {
 });
 describe("subagents widget rendering", () => {
   it("keeps every rendered line within a very narrow width", () => {
-    const testApi = (subagentsModule as any).__test__;
-    assert.ok(testApi, "expected subagents test helpers to be exported");
-    assert.equal(typeof testApi.renderSubagentWidgetLines, "function");
-
     const originalNow = Date.now;
     Date.now = () => 1_000_000;
     try {
-      const lines = testApi.renderSubagentWidgetLines(
+      const lines = renderWidget(
         [
           {
             id: "a1",
@@ -1925,23 +1933,15 @@ describe("subagents widget rendering", () => {
   });
 
   it("truncates the right-hand status instead of overflowing when it alone is too wide", () => {
-    const testApi = (subagentsModule as any).__test__;
-    assert.ok(testApi, "expected subagents test helpers to be exported");
-    assert.equal(typeof testApi.borderLine, "function");
-
-    const line = testApi.borderLine(" A ", " 999 msgs (999.9KB) ", 16);
+    const line = borderLine(" A ", " 999 msgs (999.9KB) ", 16);
     assert.equal(visibleWidth(line), 16);
   });
 
   it("handles ultra-narrow widths without exceeding the width contract", () => {
-    const testApi = (subagentsModule as any).__test__;
-    assert.ok(testApi, "expected subagents test helpers to be exported");
-    assert.equal(typeof testApi.renderSubagentWidgetLines, "function");
-
     const widths = [0, 1, 2];
     for (const width of widths) {
       const startTime = Date.now() - 5_000;
-      const lines = testApi.renderSubagentWidgetLines(
+      const lines = renderWidget(
         [
           {
             id: "a1",
@@ -1967,39 +1967,37 @@ describe("subagents widget rendering", () => {
 });
 
 describe("subagent display helpers", () => {
-  const testApi = (subagentsModule as any).__test__;
-
   describe("formatTokens", () => {
     it("renders raw counts below 1k, 1 decimal below 10k, rounded k above", () => {
-      assert.equal(testApi.formatTokens(850), "850");
-      assert.equal(testApi.formatTokens(3200), "3.2k");
-      assert.equal(testApi.formatTokens(45000), "45k");
+      assert.equal(formatTokens(850), "850");
+      assert.equal(formatTokens(3200), "3.2k");
+      assert.equal(formatTokens(45000), "45k");
     });
   });
 
   describe("contextWindowFor", () => {
     it("maps known model families and returns undefined otherwise", () => {
-      assert.equal(testApi.contextWindowFor("claude-sonnet-4-6"), 200_000);
-      assert.equal(testApi.contextWindowFor("gemini-2.5-pro"), 1_000_000);
-      assert.equal(testApi.contextWindowFor("some-unknown-model"), undefined);
-      assert.equal(testApi.contextWindowFor(null), undefined);
+      assert.equal(contextWindowFor("claude-sonnet-4-6"), 200_000);
+      assert.equal(contextWindowFor("gemini-2.5-pro"), 1_000_000);
+      assert.equal(contextWindowFor("some-unknown-model"), undefined);
+      assert.equal(contextWindowFor(null), undefined);
     });
   });
 
   describe("formatContextUsage", () => {
     it("shows a percent gauge when the window is known", () => {
-      assert.equal(testApi.formatContextUsage(36_000, 200_000), "18.0%/200k");
-      assert.equal(testApi.formatContextUsage(500_000, 1_000_000), "50.0%/1.0M");
+      assert.equal(formatContextUsage(36_000, 200_000), "18.0%/200k");
+      assert.equal(formatContextUsage(500_000, 1_000_000), "50.0%/1.0M");
     });
 
     it("falls back to a window-less ctx label when unknown", () => {
-      assert.equal(testApi.formatContextUsage(37_000, undefined), "37k ctx");
+      assert.equal(formatContextUsage(37_000, undefined), "37k ctx");
     });
   });
 
   describe("formatUsageSegments", () => {
     it("emits arrow/cache/cost segments, skipping zero fields", () => {
-      const segs = testApi.formatUsageSegments({
+      const segs = formatUsageSegments({
         model: "claude-sonnet-4-6",
         toolCount: 3,
         inputTokens: 3200,
@@ -2014,7 +2012,7 @@ describe("subagent display helpers", () => {
 
     it("returns an empty list when there is no usage", () => {
       assert.deepEqual(
-        testApi.formatUsageSegments({
+        formatUsageSegments({
           model: null,
           toolCount: 0,
           inputTokens: 0,
@@ -2033,11 +2031,11 @@ describe("subagent display helpers", () => {
     it("maps active/running to a glyph and waiting/starting to another", () => {
       // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes are the input being removed.
       const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
-      assert.equal(strip(testApi.widgetIcon("active")), "⟳");
-      assert.equal(strip(testApi.widgetIcon("running")), "⟳");
-      assert.equal(strip(testApi.widgetIcon("stalled")), "⟳");
-      assert.equal(strip(testApi.widgetIcon("waiting")), "○");
-      assert.equal(strip(testApi.widgetIcon("starting")), "○");
+      assert.equal(strip(widgetIcon("active")), "⟳");
+      assert.equal(strip(widgetIcon("running")), "⟳");
+      assert.equal(strip(widgetIcon("stalled")), "⟳");
+      assert.equal(strip(widgetIcon("waiting")), "○");
+      assert.equal(strip(widgetIcon("starting")), "○");
     });
   });
 });

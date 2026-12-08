@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import extension, { __test__ } from "../pi-extension/subagents/index.ts";
+import extension, { subagentRuns } from "../pi-extension/subagents/index.ts";
 import { RunStatusMonitor, createStatusState } from "../pi-extension/subagents/status.ts";
 import type { RunningSubagent } from "../pi-extension/subagents/managed-run.ts";
 
@@ -66,7 +66,7 @@ test("registered steering applies the monitor override only after a successful s
     } as any);
     // Seed only the run fixture; routing and status policy are exercised through
     // the registered tool, not orchestration helpers exported for tests.
-    __test__.runningSubagents.set(child.id, child);
+    subagentRuns.running.set(child.id, child);
     const ctx = { sessionManager: { getSessionDir: () => root, getSessionId: () => "parent" } };
     const steer = () =>
       tools
@@ -83,9 +83,9 @@ test("registered steering applies the monitor override only after a successful s
     assert.equal(delivered.details.status, "steered");
     assert.equal(monitor.snapshot(child, Date.now()).kind, "waiting");
     assert.equal(monitor.snapshot(child, Date.now()).latestEvent, "interrupt_requested");
-    assert.equal(__test__.runningSubagents.get(child.id), child);
+    assert.equal(subagentRuns.running.get(child.id), child);
   } finally {
-    __test__.runningSubagents.delete(child.id);
+    subagentRuns.running.delete(child.id);
     process.env.PI_RECALL_ROOT = previousRoot;
     rmSync(root, { recursive: true, force: true });
   }

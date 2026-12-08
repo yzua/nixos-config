@@ -60,7 +60,7 @@ async function verifyRecall(rt, run) {
   for (const key of ["id", "name", "task", "startTime", "sessionFile", "activityFile", "surface", "agent", "interactive", "launchScriptFile"]) assert.deepEqual(after.run[key], before.run[key], key);
   assert.deepEqual(after.policy, before.policy);
   assert.deepEqual(after.loadout, before.loadout, "model/tools sandbox retained");
-  assert.equal(rt.module.__test__.runningSubagents.size, 1);
+  assert.equal(rt.module.subagentRuns.running.size, 1);
   const response = await rt.tool("subagent_message", { name: "Recall", message: "active steer" });
   assert.equal(response.details.status, "steered");
   assert.equal(response.details.id, run.id);
@@ -196,7 +196,7 @@ if (mode === "restart-writer") {
   finishSurface(run, "TERMINAL_BEFORE_RECALL");
   const rt = await runtime("terminal-recalled");
   assert.equal(rt.messages.length, 1, "startup settles the completed writer exactly once");
-  assert.equal(rt.module.__test__.runningSubagents.size, 0);
+  assert.equal(rt.module.subagentRuns.running.size, 0);
   const followup = await rt.tool("subagent_message", { name: "Recall", message: "never type this into the completed shell" });
   assert.equal(followup.details.status, "started");
   assert.equal(calls("spawn").length, 2);
