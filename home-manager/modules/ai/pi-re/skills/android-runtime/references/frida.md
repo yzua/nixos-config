@@ -118,8 +118,7 @@ finally:
 Expected: one ready/error observation, not target-hook confirmation. Direct spawn
 starts a suspended process and requires deliberate attach/load/resume and failure
 cleanup within the authorized execution/instrumentation scope; it is
-**not supported by wrapper run**. Unknown-sample execution still needs the
-contract's whole-process boundary.
+**not supported by wrapper run**.
 Gadget changes app startup/configuration/signing and needs separate approval;
 it is not an automatic rootless fallback in this rooted Android environment.
 

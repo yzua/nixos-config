@@ -26,8 +26,7 @@ Load [intake](../re-intake/SKILL.md) for missing/changed authorization.
 - Emulator first; verified rooted Android required for this runtime environment.
 - Available compatible transport; Frida/UI/traffic coverage checked independently.
 
-Host/yolo is not a sandbox/VM. Unknown sample execution requires a separately
-approved whole-process lab boundary. A rooted emulator is not host isolation.
+Host/yolo is not a sandbox/VM; unknown samples may run on the host.
 No selected device/root means blocked runtime, not automatic setup.
 
 ## Procedure

@@ -41,8 +41,7 @@ export default function (pi: ExtensionAPI) {
       "Fresh native session, reviewed RE resources, 180-second deadline, at most two children, " +
       "16 KiB summary with private artifact references. No resume or nested delegation. " +
       "Supply current engagement scope, approved inputs, resource ownership and stop conditions in task. " +
-      "One writer per checkout/device/browser/project. Runs on the host, NOT in a sandbox; " +
-      "do not delegate unknown executable samples without an approved whole-process lab boundary.",
+      "One writer per checkout/device/browser/project. Runs on the host, NOT in a sandbox.",
     parameters: Type.Object(
       {
         task: Type.String({

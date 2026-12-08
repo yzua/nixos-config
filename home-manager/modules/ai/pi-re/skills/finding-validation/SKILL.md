@@ -22,8 +22,7 @@ Load [intake](../re-intake/SKILL.md) for missing/changed validation authorizatio
 - Finite requests/attempts/time/rate/concurrency/storage and stop conditions.
 - Available compatible local engine, or explicit manual/blocked branch.
 
-Host mode is not sandboxed. Prefer owned local fixtures/mocks. Unknown executable
-samples require an approved whole-process lab boundary before execution.
+Host mode is not sandboxed. Prefer owned local fixtures/mocks.
 Optional active scanner/MCP packs remain unfinished/disabled. Bounded delegation
 uses the [root-only Flash interface](../../contract.md#interfaces) within the same
 scope; it grants no new testing permission.

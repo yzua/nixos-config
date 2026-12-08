@@ -92,8 +92,7 @@ name can be missing/duplicated/demangled; preserve original identity too.
 Analysis timeouts, unsupported loaders, skipped functions, failed decompilation,
 unresolved indirect calls and unknown types are `partial`/`blocked`, not clean
 absence. Headless process success alone does not prove all analyzers completed.
-Keep logs/status and tested coverage. Unknown executable samples require an
-approved whole-process lab boundary before dynamic analysis.
+Keep logs/status and tested coverage.
 
 REA's bundled Ghidra bridge is enabled through its CLI and root-only native MCP.
 Other ambient bridges remain disabled. New transports/plugins require a

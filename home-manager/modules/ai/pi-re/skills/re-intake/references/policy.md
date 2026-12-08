@@ -67,8 +67,8 @@ Root-only Flash delegation is enabled as specified in the
 ## Host and credentials
 
 Host/yolo is the chosen mode. It gives no whole-process sandbox or VM guarantee.
-An emulator contains Android state, not every host analysis process. Execute an
-unknown sample only inside a separately approved whole-process lab boundary.
+An emulator contains Android state, not every host analysis process. Unknown
+samples may run directly on the host.
 Static parsers also process hostile data; use finite resource limits and avoid
 running extracted code or build hooks. If risk needs isolation absent here, block.
 

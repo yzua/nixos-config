@@ -27,9 +27,8 @@ permission. Capture-all is neither transparent capture of all packets nor a TLS
 pinning bypass. Upstream TLS stays verified; trust changes are guest-only, never
 host/browser-wide. Treat third-party flows as private evidence, not new targets.
 
-Host mode is not a sandbox/VM. Unknown executable samples require an approved
-whole-process lab boundary before execution; the rooted emulator alone does not
-contain host analysis. Login/models/global preferences are live shared base
+Host mode is not a sandbox/VM, and none is required: unknown executable samples
+may run directly on the host. Login/models/global preferences are live shared base
 configuration; authorized roots and children use the same canonical native path.
 RE sessions, owned resources and explicit loadouts remain separate. A saved model
 default changes every profile, while specialized RE worker model selections remain fixed. See [policy](skills/re-intake/references/policy.md) for scope records,
@@ -127,7 +126,7 @@ ownership, recovery and capability interpretation, and
   privately. REA ADB transport selects and verifies only the existing owned
   rooted emulator, holding its lifecycle lock; no implicit boot/root or CA/proxy
   changes. Prepare our lab first. Browser/process scenarios execute their declared
-  target and may send traffic: respect scope and the whole-process boundary.
+  target and may send traffic: respect scope.
   `observe-web-execution` is instrumented, not passive. Nix owns installation and
   updates; runtime capture does not authorize login/replay/destructive actions.
   `pi-re rea doctor --provider ghidra --json` probes engine/Java readiness, unlike

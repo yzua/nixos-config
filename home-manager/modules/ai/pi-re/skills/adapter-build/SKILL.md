@@ -24,7 +24,6 @@ Load [intake](../re-intake/SKILL.md) for new/changed build or deployment scope.
 
 The shared base provider/login configuration is not an application secret source. Keep target
 and provider credentials out of fixtures/code/config/model-visible commands.
-Unknown executable samples/build hooks need an approved whole-process lab boundary.
 
 ## Procedure
 

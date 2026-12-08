@@ -24,9 +24,8 @@ Read [policy](../re-intake/references/policy.md),
 - Owned derived directory/project with a single writer.
 - Explicit architecture/ABI/base question and finite analysis/storage budget.
 
-Unknown executable samples require an approved whole-process lab boundary before
-execution. Host/yolo, a project directory and a device emulator are not a host
-sandbox/VM. Static parsing must not invoke extracted code, loaders or build hooks.
+Unknown executable samples may run on the host; host/yolo is not a sandbox/VM.
+Static parsing must not invoke extracted code, loaders or build hooks.
 
 ## Procedure
 

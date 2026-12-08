@@ -98,8 +98,7 @@ routes can execute debugger commands or mutate attached state; they require the
 same explicit ownership/execution gate, not static-analysis permission.
 Browser/process/Electron captures
 can retain sensitive terminal echoes even when input is marked sensitive in this
-release; keep real credentials out of process recordings. They require an authorized target, explicit scenario and finite budgets; executing an
-unknown host sample requires an approved whole-process boundary.
+release; keep real credentials out of process recordings. They require an authorized target, explicit scenario and finite budgets.
 
 On timeout, send SIGINT and allow owned cleanup before retrying. Inspect retained
 runtime paths or `cleanup_incomplete`; stop only verified owned processes.
