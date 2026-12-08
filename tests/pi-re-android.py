@@ -2,13 +2,11 @@
 """Offline lifecycle/ownership tests: no SDK downloads, ADB server, or real devices."""
 
 import contextlib
-import errno
 import importlib.util
 import io
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +16,7 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 SOURCE = Path(__file__).resolve().parents[1] / "home-manager/modules/ai/pi-re/android.py"
+sys.path.insert(0, str(SOURCE.parent))
 SPEC = importlib.util.spec_from_file_location("pi_re_android", SOURCE)
 android = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(android)
@@ -113,64 +112,6 @@ class FakeBackend:
         assert self.process(pid) == identity
         self.signals.append((pid, sig))
         self.processes.pop(pid, None)
-
-
-class HostBootTests(unittest.TestCase):
-    def test_host_boot_reads_and_strips_current_kernel_identity(self):
-        with mock.patch.object(Path, "read_text", return_value="current-host-boot\n") as read:
-            self.assertEqual(android.Backend().host_boot(), "current-host-boot")
-        read.assert_called_once_with()
-
-    def test_blank_host_boot_fails_closed(self):
-        for value in ("", " \n\t"):
-            with self.subTest(value=value):
-                with mock.patch.object(Path, "read_text", return_value=value):
-                    with self.assertRaisesRegex(android.LabError, "host boot identity"):
-                        android.Backend().host_boot()
-
-    def test_inaccessible_host_boot_fails_closed_without_exposing_details(self):
-        for error in (FileNotFoundError("private canary"), PermissionError("private canary")):
-            with self.subTest(error=type(error).__name__):
-                with mock.patch.object(Path, "read_text", side_effect=error):
-                    with self.assertRaisesRegex(android.LabError, "host boot identity") as caught:
-                        android.Backend().host_boot()
-            self.assertNotIn("canary", str(caught.exception))
-
-
-class PortProbeTests(unittest.TestCase):
-    def test_time_wait_does_not_block_restart(self):
-        # Active-close the server side so TIME_WAIT belongs to the emulator's port,
-        # not the client's ephemeral port. No real SDK/ADB process is involved.
-        with contextlib.ExitStack() as stack:
-            listener = stack.enter_context(socket.socket())
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.settimeout(2)
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-            listener.listen(1)
-            client = stack.enter_context(socket.socket())
-            client.settimeout(2)
-            client.connect(("127.0.0.1", port))
-            connection, _ = listener.accept()
-            stack.enter_context(connection)
-            connection.settimeout(2)
-            connection.shutdown(socket.SHUT_WR)
-            self.assertEqual(client.recv(1), b"")
-            client.shutdown(socket.SHUT_WR)
-            self.assertEqual(connection.recv(1), b"")
-        # Prove that the fixture retained TIME_WAIT and catches the original probe.
-        with socket.socket() as without_reuse:
-            with self.assertRaises(OSError) as caught:
-                without_reuse.bind(("0.0.0.0", port))
-            self.assertEqual(caught.exception.errno, errno.EADDRINUSE)
-        self.assertTrue(android.Backend().port_free(port))
-
-    def test_live_reusable_listener_still_blocks_start(self):
-        with socket.socket() as listener:
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.bind(("127.0.0.1", 0))
-            listener.listen(1)
-            self.assertFalse(android.Backend().port_free(listener.getsockname()[1]))
 
 
 class RunnerTests(unittest.TestCase):
@@ -418,9 +359,9 @@ class RunnerTests(unittest.TestCase):
 
     def test_owner_mismatch_rejected(self):
         self.create()
-        data = android.read_json(self.runner.owner_file)
+        data = android.read_private_json(self.runner.owner_file)
         data["uid"] += 1
-        android.write_json(self.runner.owner_file, data)
+        android.write_private_json(self.runner.owner_file, data)
         for command in ("status", "create", "start", "root", "stop", "reset"):
             self.assertBlocked(command, "owner/configuration mismatch")
 
@@ -477,7 +418,7 @@ class RunnerTests(unittest.TestCase):
         self.backend.pid += 1
         self.assertTrue(self.runner.execute("start")["rooted"])
         self.assertEqual(self.backend.spawn_count, 2)
-        lease = android.read_json(self.runner.lease_file)
+        lease = android.read_private_json(self.runner.lease_file)
         self.assertEqual(lease["pid"], self.backend.pid)
         self.assertEqual(lease["process"]["boot"], self.backend.host_boot())
         self.assertNotIn(old_pid, self.backend.process_reads)
@@ -486,7 +427,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_previous_host_boot_does_not_bypass_lease_validation(self):
         self.reboot_with_reused_pid()
-        lease = android.read_json(self.runner.lease_file)
+        lease = android.read_private_json(self.runner.lease_file)
         for changed in (
             {**lease, "token": "foreign"},
             {**lease, "serial": "foreign"},
@@ -509,7 +450,7 @@ class RunnerTests(unittest.TestCase):
                 )
             ),
         ):
-            android.write_json(self.runner.lease_file, changed)
+            android.write_private_json(self.runner.lease_file, changed)
             for command in ("status", "start", "stop"):
                 with self.subTest(changed=changed, command=command):
                     with self.assertRaises(android.LabError):
@@ -520,12 +461,12 @@ class RunnerTests(unittest.TestCase):
 
     def test_previous_host_boot_does_not_bypass_owner_validation(self):
         self.reboot_with_reused_pid()
-        owner = android.read_json(self.runner.owner_file)
+        owner = android.read_private_json(self.runner.owner_file)
         for changed in ({**owner, "uid": os.getuid() + 1}, {**owner, "version": 99}, None):
             if changed is None:
                 self.runner.owner_file.unlink()
             else:
-                android.write_json(self.runner.owner_file, changed)
+                android.write_private_json(self.runner.owner_file, changed)
             for command in ("status", "start", "stop"):
                 with self.subTest(changed=changed, command=command):
                     with self.assertRaises(android.LabError):
@@ -553,14 +494,14 @@ class RunnerTests(unittest.TestCase):
 
     def test_foreign_lease_and_session_rejected(self):
         self.start()
-        lease = android.read_json(self.runner.lease_file)
+        lease = android.read_private_json(self.runner.lease_file)
         lease["token"] = "foreign"
-        android.write_json(self.runner.lease_file, lease)
+        android.write_private_json(self.runner.lease_file, lease)
         self.assertBlocked("stop", "Foreign emulator lease")
         lease["token"] = self.runner.owner()["token"]
         lease["process"]["session"] = 99
         self.backend.processes[4200]["session"] = 99
-        android.write_json(self.runner.lease_file, lease)
+        android.write_private_json(self.runner.lease_file, lease)
         self.assertBlocked("stop", "Foreign emulator session")
 
     def test_stale_dead_lease_safe_status_stop_reset(self):
@@ -654,7 +595,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_failed_lease_write_cleans_launched_process(self):
         self.create()
-        with mock.patch.object(android, "write_json", side_effect=OSError("fixture")):
+        with mock.patch.object(android, "write_private_json", side_effect=OSError("fixture")):
             with self.assertRaises(OSError):
                 self.runner.execute("start")
         self.assertFalse(self.backend.processes)
@@ -1014,8 +955,8 @@ class DisplayTests(unittest.TestCase):
         self.create()
         config = self.runner.avd / "config.ini"
         before = config.read_bytes()
-        owner = android.read_json(self.runner.owner_file)
-        android.write_json(self.runner.owner_file, {**owner, "uid": os.getuid() + 1})
+        owner = android.read_private_json(self.runner.owner_file)
+        android.write_private_json(self.runner.owner_file, {**owner, "uid": os.getuid() + 1})
         self.backend.calls.clear()
         self.assertBlocked("start", "owner/configuration mismatch")
         self.assertEqual(config.read_bytes(), before)

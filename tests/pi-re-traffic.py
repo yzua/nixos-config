@@ -85,13 +85,15 @@ class FakeBackend:
         path = Path(env["PI_RE_TRAFFIC_CONFIG"])
         config = json.loads(path.read_text())
         if self.ready:
-            traffic.write_json(Path(config["readyFile"]), {"configured": True, "version": 1})
+            traffic.write_private_json(
+                Path(config["readyFile"]), {"configured": True, "version": 1}
+            )
         confdir = Path(
             next(arg.removeprefix("confdir=") for arg in argv if arg.startswith("confdir="))
         )
         if not (confdir / "mitmproxy-ca-cert.pem").exists():
-            traffic.write_file(confdir / "mitmproxy-ca-cert.pem", PUBLIC)
-            traffic.write_file(
+            traffic.create_private_file(confdir / "mitmproxy-ca-cert.pem", PUBLIC)
+            traffic.create_private_file(
                 confdir / "mitmproxy-ca.pem", b"private material - never read by adapter"
             )
         return self.pid
@@ -188,8 +190,8 @@ class TrafficTests(unittest.TestCase):
 
     def test_reuse_refuses_lease_scope_that_disagrees_with_actual_policy(self):
         self.runner.start()
-        lease = traffic.read_json(self.runner.lease_file)
-        traffic.write_json(
+        lease = traffic.read_private_json(self.runner.lease_file)
+        traffic.write_private_json(
             self.runner.lease_file,
             {**lease, "captureMode": "exact-hosts", "allowedHosts": self.hosts},
         )
@@ -300,14 +302,14 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.backend.signals, [(4100, signal.SIGKILL)])
 
     def test_failed_lease_publication_cleans_own_process(self):
-        original = traffic.write_json
+        original = traffic.write_private_json
 
-        def write(path, value, mode=0o600):
+        def write(path, value):
             if path == self.runner.lease_file:
                 raise OSError("offline publication failure")
-            return original(path, value, mode)
+            return original(path, value)
 
-        with mock.patch.object(traffic, "write_json", side_effect=write):
+        with mock.patch.object(traffic, "write_private_json", side_effect=write):
             with self.assertRaises(OSError):
                 self.start()
         self.assertFalse(self.backend.processes)
@@ -391,7 +393,7 @@ class TrafficTests(unittest.TestCase):
         self.assertNotEqual(first["captureArtifact"], second["captureArtifact"])
         self.assertEqual(capture.read_bytes(), b"private capture canary")
         self.assertEqual(len(self.backend.spawns), 2)
-        lease = traffic.read_json(self.runner.lease_file)
+        lease = traffic.read_private_json(self.runner.lease_file)
         self.assertEqual(lease["pid"], self.backend.pid)
         self.assertEqual(lease["process"]["boot"], self.backend.host_boot())
         self.assertNotIn(old_pid, self.backend.process_pids)
@@ -400,7 +402,7 @@ class TrafficTests(unittest.TestCase):
 
     def test_previous_host_boot_does_not_bypass_lease_validation(self):
         self.reboot_with_reused_pid()
-        lease = traffic.read_json(self.runner.lease_file)
+        lease = traffic.read_private_json(self.runner.lease_file)
         for changed in (
             {**lease, "token": "foreign"},
             {**lease, "pid": True},
@@ -424,7 +426,7 @@ class TrafficTests(unittest.TestCase):
                 )
             ),
         ):
-            traffic.write_json(self.runner.lease_file, changed)
+            traffic.write_private_json(self.runner.lease_file, changed)
             for action in (self.runner.status, self.start, self.runner.stop):
                 with self.subTest(changed=changed, action=action.__name__):
                     with self.assertRaises(traffic.LabError):
@@ -435,12 +437,12 @@ class TrafficTests(unittest.TestCase):
 
     def test_previous_host_boot_does_not_bypass_owner_validation(self):
         self.reboot_with_reused_pid()
-        owner = traffic.read_json(self.runner.owner_file)
+        owner = traffic.read_private_json(self.runner.owner_file)
         for changed in ({**owner, "uid": os.getuid() + 1}, {**owner, "version": 99}, None):
             if changed is None:
                 self.runner.owner_file.unlink()
             else:
-                traffic.write_json(self.runner.owner_file, changed)
+                traffic.write_private_json(self.runner.owner_file, changed)
             for action in (self.runner.status, self.start, self.runner.stop):
                 with self.subTest(changed=changed, action=action.__name__):
                     with self.assertRaises(traffic.LabError):
@@ -467,12 +469,12 @@ class TrafficTests(unittest.TestCase):
 
     def test_foreign_token_or_session_lease_refused(self):
         self.start()
-        lease = traffic.read_json(self.runner.lease_file)
+        lease = traffic.read_private_json(self.runner.lease_file)
         for changed in (
             {**lease, "token": "foreign"},
             {**lease, "process": {**lease["process"], "session": 1}},
         ):
-            traffic.write_json(self.runner.lease_file, changed)
+            traffic.write_private_json(self.runner.lease_file, changed)
             with self.assertRaisesRegex(traffic.LabError, "Foreign"):
                 self.runner.stop()
         self.assertFalse(self.backend.signals)
@@ -591,18 +593,18 @@ class TrafficTests(unittest.TestCase):
 
     def test_foreign_owner_and_publicly_writable_state_refused(self):
         self.start()
-        owner = traffic.read_json(self.runner.owner_file)
-        traffic.write_json(self.runner.owner_file, {**owner, "uid": os.getuid() + 1})
+        owner = traffic.read_private_json(self.runner.owner_file)
+        traffic.write_private_json(self.runner.owner_file, {**owner, "uid": os.getuid() + 1})
         with self.assertRaisesRegex(traffic.LabError, "owner mismatch"):
             self.runner.stop()
-        traffic.write_json(self.runner.owner_file, owner)
+        traffic.write_private_json(self.runner.owner_file, owner)
         self.runner.root.chmod(0o755)
         with self.assertRaisesRegex(traffic.LabError, "private"):
             self.runner.status()
 
     def test_unowned_state_not_claimed(self):
         self.runner.root.mkdir(parents=True, mode=0o700)
-        traffic.write_file(self.runner.root / "unknown", b"keep")
+        traffic.create_private_file(self.runner.root / "unknown", b"keep")
         with self.assertRaisesRegex(traffic.LabError, "Unowned"):
             self.start()
         self.assertFalse(self.runner.owner_file.exists())
@@ -767,7 +769,7 @@ class ScopeTests(unittest.TestCase):
             "readyFile": str(self.run / "ready.json"),
         }
         self.path = self.run / "config.json"
-        traffic.write_file(self.path, json.dumps(self.config).encode(), 0o400)
+        traffic.create_private_file(self.path, json.dumps(self.config).encode(), 0o400)
         self.scope = addon.CaptureScope()
         with mock.patch.dict(os.environ, {"PI_RE_TRAFFIC_CONFIG": str(self.path)}):
             self.scope.load(None)
@@ -889,7 +891,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(flow.response.status_code, 403)
         self.scope.running()
         self.assertEqual(
-            traffic.read_json(self.run / "ready.json"), {"configured": True, "version": 1}
+            traffic.read_private_json(self.run / "ready.json"), {"configured": True, "version": 1}
         )
         self.assertEqual(stat.S_IMODE((self.run / "ready.json").stat().st_mode), 0o600)
 

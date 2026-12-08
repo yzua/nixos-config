@@ -167,7 +167,7 @@ class RuntimeTests(unittest.TestCase):
     def test_metadata_publication_failure_rolls_back_guest_server(self):
         self.prepare()
         with patch.object(
-            runtime, "write_json", side_effect=OSError("fixture publication failure")
+            runtime, "write_private_json", side_effect=OSError("fixture publication failure")
         ):
             with self.assertRaises(OSError):
                 self.frida.setup()
@@ -177,7 +177,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_cancelled_metadata_publication_rolls_back_guest_server(self):
         self.prepare()
-        with patch.object(runtime, "write_json", side_effect=KeyboardInterrupt):
+        with patch.object(runtime, "write_private_json", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.frida.setup()
         self.assertFalse(self.guest_alive)
@@ -223,7 +223,7 @@ class RuntimeTests(unittest.TestCase):
     def test_setup_records_start_boot_owner_and_is_idempotent(self):
         self.prepare()
         self.frida.setup()
-        record = runtime.read_json(self.frida.metadata)
+        record = runtime.read_private_json(self.frida.metadata)
         self.assertEqual(record["start"], "300")
         self.assertEqual(record["boot"], self.guest_boot)
         self.assertEqual(record["owner"], self.lab.owner()["token"])
@@ -275,7 +275,7 @@ class RuntimeTests(unittest.TestCase):
         self.guest_boot = "guest-boot-2"
         self.guest_alive = False
         self.frida.setup()
-        self.assertEqual(runtime.read_json(self.frida.metadata)["boot"], self.guest_boot)
+        self.assertEqual(runtime.read_private_json(self.frida.metadata)["boot"], self.guest_boot)
         self.assertEqual(len(list(self.lab.state.glob("frida-stale-*.json"))), 1)
         self.assertFalse(any(call[:2] == ["shell", "kill"] for call in self.guest_calls))
 

@@ -18,9 +18,12 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "home-manager/modules/ai/pi-re/subagent.py"
+sys.path.insert(0, str(HELPER.parent))
 spec = importlib.util.spec_from_file_location("re_subagent", HELPER)
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
+import flash_worker  # noqa: E402
+import process  # noqa: E402
 
 FAKE_LAUNCHER = r"""
 import json, os, signal, subprocess, sys, time
@@ -280,17 +283,21 @@ class FlashTests(unittest.TestCase):
     def test_bounded_json_summary_unicode_escaping_logs_and_private_artifacts(self):
         summary = self.run_job("huge")
         self.assertLessEqual(
-            len(json.dumps(summary, ensure_ascii=False).encode()), helper.RESULT_BYTES
+            len(json.dumps(summary, ensure_ascii=False).encode()), flash_worker.RESULT_BYTES
         )
         self.assertEqual(summary["status"], "partial")
         self.assertTrue(summary["resultTruncated"])
         self.assertTrue(summary["logTruncated"]["events"])
         self.assertTrue(summary["logTruncated"]["stderr"])
-        self.assertLessEqual(Path(summary["artifacts"]["events"]).stat().st_size, helper.LOG_BYTES)
         self.assertLessEqual(
-            Path(summary["artifacts"]["stderr"]).stat().st_size, helper.STDERR_BYTES
+            Path(summary["artifacts"]["events"]).stat().st_size, flash_worker.LOG_BYTES
         )
-        self.assertLessEqual(Path(summary["artifacts"]["result"]).stat().st_size, helper.TEXT_BYTES)
+        self.assertLessEqual(
+            Path(summary["artifacts"]["stderr"]).stat().st_size, flash_worker.STDERR_BYTES
+        )
+        self.assertLessEqual(
+            Path(summary["artifacts"]["result"]).stat().st_size, flash_worker.TEXT_BYTES
+        )
         self.assertNotIn("private diagnostics", json.dumps(summary))
         for path in self.state.rglob("*"):
             self.assertEqual(path.stat().st_uid, os.getuid())
@@ -409,9 +416,9 @@ time.sleep(60)
         proc = subprocess.Popen([sys.executable, "-c", "pass"])
         self.processes.append(proc)
         end = time.monotonic() + 2
-        while helper.child_running(proc) and time.monotonic() < end:
+        while process.child_running(proc) and time.monotonic() < end:
             time.sleep(0.01)
-        self.assertFalse(helper.child_running(proc))
+        self.assertFalse(process.child_running(proc))
         self.assertIsNone(proc.returncode)  # not reaped by polling
         os.kill(proc.pid, 0)  # zombie retains PID until explicit group cleanup/wait
         proc.wait()
@@ -513,7 +520,7 @@ time.sleep(60)
             return proc
 
         with (
-            patch.object(helper.subprocess, "Popen", side_effect=tamper),
+            patch.object(subprocess, "Popen", side_effect=tamper),
             self.assertRaises(ValueError),
         ):
             self.run_job()
@@ -549,7 +556,7 @@ time.sleep(60)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn(b"unrecognized arguments", err)
         proc = self.cli()
-        out, _ = proc.communicate(b"x" * (helper.PROMPT_BYTES + 1), timeout=4)
+        out, _ = proc.communicate(b"x" * (flash_worker.PROMPT_BYTES + 1), timeout=4)
         self.assertEqual(json.loads(out)["status"], "blocked")
 
     @unittest.skipUnless(
@@ -559,6 +566,9 @@ time.sleep(60)
         # Exercise our real TS execute method with an API/schema stub and real fake Python
         # launcher. Installed Pi help-load is a separate API/import smoke check.
         self.env["TEST_HELPER_ENV"] = str(self.root / "helper-env.json")
+        # The store ships the helper beside its shared modules.
+        for module in ("errors", "flash_worker", "private_fs", "process"):
+            shutil.copy(HELPER.with_name(module + ".py"), self.resources)
         (self.resources / "subagent.py").write_text(
             "import json, os\n"
             'with open(os.environ["TEST_HELPER_ENV"], "w") as f: json.dump(dict(os.environ), f)\n'
@@ -650,7 +660,7 @@ console.log("offline extension harness passed");
         self.assertTrue(events.partial)
         for _ in range(10):
             events.tool_text([{"type": "text", "text": "x" * 50000}])
-        self.assertLessEqual(len(tools.getvalue()), helper.TEXT_BYTES)
+        self.assertLessEqual(len(tools.getvalue()), flash_worker.TEXT_BYTES)
 
 
 if __name__ == "__main__":

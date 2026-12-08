@@ -8,7 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from android import Android, LabError
+from android import Android
+from errors import LabError
 
 
 def owned_run(argv, *, env=None, capture_output=False, text=False, check=False, timeout=600):

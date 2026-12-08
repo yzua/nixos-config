@@ -8,33 +8,33 @@ import hashlib
 import json
 import os
 import re
-import selectors
-import signal
 import stat
-import subprocess
 import sys
 import time
 import uuid
 from pathlib import Path
 
-from initialize import write_private
-from subagent import (
-    LOG_BYTES,
+from flash_worker import (
     MODEL,
     PROMPT_BYTES,
     PROVIDER,
-    STDERR_BYTES,
+    ChildLogs,
     Events,
     bounded_summary,
     caller_paths,
     child_environment,
-    child_running,
-    die_with_helper,
-    no_symlinks,
-    open_private,
-    private_directory,
+    lease_slot,
+    run_child,
     validate_sessions,
 )
+from private_fs import (
+    open_private,
+    private_directory,
+    read_private_json,
+    safe_path,
+    write_private_json,
+)
+from process import process_identity
 
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,47}")
 SESSION_BYTES = 16 * 1024 * 1024
@@ -56,23 +56,8 @@ def policy(config):
     return result
 
 
-def process_identity(pid):
-    try:
-        text = Path(f"/proc/{pid}/stat").read_text()
-        fields = text[text.rfind(")") + 2 :].split()
-        if fields[0] in ("Z", "X"):
-            return None  # Exited/zombie processes cannot retain a native-session writer.
-        return {
-            "pid": pid,
-            "start": fields[19],
-            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-        }
-    except FileNotFoundError:
-        return None
-
-
 def parent_key(state, parent):
-    no_symlinks(parent)
+    safe_path(parent)
     if parent.parent != state / "sessions" or not parent.is_file():
         raise ValueError("Research requires an existing root RE session")
     private_directory(state / "sessions")
@@ -101,30 +86,6 @@ def exclusive(path, message):
         except BlockingIOError as error:
             raise ValueError(message) from error
         yield lock
-
-
-@contextlib.contextmanager
-def slot(root, count):
-    for number in range(count):
-        with open_private(root / f"slot-{number}.lock") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                continue
-            yield lock
-            return
-    raise ValueError(f"At most {count} research workers may run concurrently")
-
-
-def read_metadata(path):
-    with open_private(path) as stream:
-        raw = stream.read(64 * 1024 + 1)
-    if len(raw) > 64 * 1024:
-        raise ValueError("Research metadata exceeds its budget")
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise ValueError("Invalid research metadata")
-    return value
 
 
 def validate_resume(metadata, fingerprint, cwd, sessions):
@@ -221,14 +182,14 @@ def run_turn(
         metadata_path = worker / "metadata.json"
         fingerprint = hashlib.sha256(raw).hexdigest()
         if resume:
-            metadata = read_metadata(metadata_path)
+            metadata = read_private_json(metadata_path, 64 * 1024)
             cwd = Path(metadata["cwd"])
             session = validate_resume(metadata, fingerprint, cwd, sessions)
             metadata["session"] = str(session)
         else:
             if cwd is None or not cwd.is_absolute() or not cwd.is_dir():
                 raise ValueError("Research source root must be an existing absolute directory")
-            no_symlinks(cwd)
+            safe_path(cwd)
             # Whole-home/root review would include credentials and unrelated private state.
             if cwd == Path("/") or cwd == Path(env["HOME"]) or agent.is_relative_to(cwd):
                 raise ValueError("Select a specific source directory, not the host or agent home")
@@ -243,8 +204,12 @@ def run_turn(
             session = None
         if not cwd.is_dir():
             raise ValueError("The pinned research source root no longer exists")
-        no_symlinks(cwd)
-        with slot(root, budgets["maxConcurrent"]) as capacity_lock:
+        safe_path(cwd)
+        with lease_slot(
+            root,
+            budgets["maxConcurrent"],
+            f"At most {budgets['maxConcurrent']} research workers may run concurrently",
+        ) as capacity_lock:
             private_directory(worker)
             private_directory(sessions)
             turn = worker / ("turn-" + uuid.uuid4().hex)
@@ -262,7 +227,7 @@ def run_turn(
                 files["prompt"].write(task.encode())
                 files["prompt"].flush()
                 metadata.update(phase="starting", writer=None)
-                write_private(metadata_path, metadata)
+                write_private_json(metadata_path, metadata)
                 child_env = child_environment(config_path, sessions, env)
                 child_env.update(
                     PI_CODING_AGENT_DIR=str(agent),
@@ -310,87 +275,40 @@ def run_turn(
                 command.extend(["--", "Read-only documentation/source-review task:\n\n" + task])
                 started = time.monotonic()
                 events = Events(files["tools"])
-                cancelled = False
-
-                def cancel(_signum, _frame):
-                    nonlocal cancelled
-                    cancelled = True
-
-                old = {sig: signal.signal(sig, cancel) for sig in (signal.SIGTERM, signal.SIGINT)}
-                proc = None
-                parent_pid = os.getppid()
-                status = "ok"
-                error = ""
-                counts = {"events": 0, "stderr": 0}
-                truncated = {"events": False, "stderr": False}
+                logs = ChildLogs(files, events)
                 next_storage_check = started
-                try:
-                    helper_pid = os.getpid()
-                    proc = subprocess.Popen(
-                        command,
-                        cwd=cwd,
-                        env=child_env,
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        start_new_session=True,
-                        pass_fds=(writer_lock.fileno(), capacity_lock.fileno()),
-                        preexec_fn=lambda: die_with_helper(helper_pid),
-                    )
+
+                def on_start(proc):
                     metadata.update(phase="running", writer=process_identity(proc.pid))
-                    write_private(metadata_path, metadata)
-                    with selectors.DefaultSelector() as selector:
-                        for stream, label in ((proc.stdout, "events"), (proc.stderr, "stderr")):
-                            os.set_blocking(stream.fileno(), False)
-                            selector.register(stream, selectors.EVENT_READ, label)
-                        while selector.get_map() or child_running(proc):
-                            if cancelled or os.getppid() != parent_pid:
-                                status = "cancelled"
-                                break
-                            if time.monotonic() - started >= deadline:
-                                status = "timeout"
-                                break
-                            if time.monotonic() >= next_storage_check:
-                                if (
-                                    sum(path.stat().st_size for path in sessions.glob("*.jsonl"))
-                                    > SESSION_BYTES
-                                ):
-                                    status, error = (
-                                        "error",
-                                        "Research session exceeded its storage budget",
-                                    )
-                                    break
-                                next_storage_check = time.monotonic() + 1
-                            for selected, _ in selector.select(timeout=0.05):
-                                chunk = os.read(selected.fd, 65536)
-                                if not chunk:
-                                    selector.unregister(selected.fileobj)
-                                    continue
-                                label = selected.data
-                                cap = LOG_BYTES if label == "events" else STDERR_BYTES
-                                remaining = cap - counts[label]
-                                files[label].write(chunk[:remaining])
-                                counts[label] += min(remaining, len(chunk))
-                                truncated[label] |= len(chunk) > remaining
-                                if label == "events":
-                                    events.feed(chunk)
-                except (OSError, subprocess.SubprocessError):
+                    write_private_json(metadata_path, metadata)
+
+                def storage():
+                    nonlocal next_storage_check
+                    if time.monotonic() < next_storage_check:
+                        return None
+                    if (
+                        sum(path.stat().st_size for path in sessions.glob("*.jsonl"))
+                        > SESSION_BYTES
+                    ):
+                        return "storage"
+                    next_storage_check = time.monotonic() + 1
+                    return None
+
+                status, returncode = run_child(
+                    command,
+                    cwd=cwd,
+                    env=child_env,
+                    logs=logs,
+                    deadline=started + deadline,
+                    pass_fds=(writer_lock.fileno(), capacity_lock.fileno()),
+                    on_start=on_start,
+                    budget=storage,
+                )
+                error = ""
+                if status == "unavailable":
                     status, error = "error", "Unable to launch/read the pinned research worker"
-                finally:
-                    if proc is not None:
-                        with contextlib.suppress(ProcessLookupError):
-                            os.killpg(proc.pid, signal.SIGTERM)
-                        grace = time.monotonic() + 0.75
-                        while child_running(proc) and time.monotonic() < grace:
-                            time.sleep(0.025)
-                        with contextlib.suppress(ProcessLookupError):
-                            os.killpg(proc.pid, signal.SIGKILL)
-                        proc.wait()
-                        proc.stdout.close()
-                        proc.stderr.close()
-                    for sig, handler in old.items():
-                        signal.signal(sig, handler)
-                events.finish()
+                elif status == "storage":
+                    status, error = "error", "Research session exceeded its storage budget"
                 validate_sessions(sessions)
                 native = list(sessions.glob("*.jsonl"))
                 if len(native) == 1:
@@ -399,21 +317,8 @@ def run_turn(
                 elif native:
                     raise ValueError("Unexpected research native-session inventory")
                 metadata.update(phase="finished", writer=None, turn=metadata["turn"] + 1)
-                write_private(metadata_path, metadata)
-                if status == "ok":
-                    if (
-                        events.model_mismatch
-                        or proc.returncode != 0
-                        or not events.assistants
-                        or events.stop_reason in ("error", "aborted", "pending", "deferred")
-                    ):
-                        status = "error"
-                    elif (
-                        events.partial
-                        or any(truncated.values())
-                        or events.stop_reason in ("length", "toolUse")
-                    ):
-                        status = "partial"
+                write_private_json(metadata_path, metadata)
+                status = logs.finish(status, returncode)
                 summary = bounded_summary(
                     {
                         "name": name,
@@ -436,7 +341,7 @@ def run_turn(
                         "artifacts": {"turn": str(turn)},
                     }
                 )
-                write_private(turn / "summary.json", summary)
+                write_private_json(turn / "summary.json", summary)
                 return summary
 
 

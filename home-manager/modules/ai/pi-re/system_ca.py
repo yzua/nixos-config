@@ -7,7 +7,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from android import LabError, read_json, safe_path, write_json
+from errors import LabError
+from private_fs import read_private_json, safe_path, write_private_json
 
 CERTS = "/apex/com.android.conscrypt/cacerts"
 
@@ -59,7 +60,7 @@ class SystemCA:
         if not re.fullmatch(r"[0-9a-f]{32}", token) or not re.fullmatch(r"[0-9a-f-]{36}", boot):
             raise LabError("Invalid selected lab boot/ownership identity")
         if self.metadata.exists():
-            previous = read_json(self.metadata)
+            previous = read_private_json(self.metadata)
             if previous.get("owner") == token and previous.get("boot") == boot:
                 if previous.get("digest") != digest:
                     raise LabError("CA changed during this guest boot; restart the owned emulator")
@@ -123,7 +124,7 @@ class SystemCA:
         actual = self.shell(["sha256sum", CERTS + "/" + filename]).split()[0]
         if actual != digest:
             raise LabError("System CA overlay verification failed")
-        write_json(
+        write_private_json(
             self.metadata,
             {
                 "version": 1,

@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from initialize import private_directory
+from private_fs import private_directory
 
 # Release CLI inventory, excluding installers. Runtime routes require the same
 # scope/ownership contract as ordinary Bash; Nix remains the package owner.

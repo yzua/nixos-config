@@ -17,8 +17,16 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from android import Backend as ProcessBackend
-from android import LabError, safe_path
+from errors import LabError
+from host_scope import exact_host
+from private_fs import (
+    check_private_entry,
+    create_private_file,
+    read_private_json,
+    safe_path,
+    write_private_json,
+)
+from process import LinuxProcesses
 
 # Nix supplies the exact binary; only the addon API series is checked here.
 VERSION = "12"
@@ -27,76 +35,13 @@ STOP_SECONDS = 5
 
 
 def host_name(value):
-    # Exact DNS hosts only, not wildcards, URLs, ports, suffix rules or IP ranges.
-    if not isinstance(value, str) or len(value) > 253:
+    host = exact_host(value)
+    if host is None:
         raise LabError("Invalid traffic host allowlist")
-    value = value.lower()
-    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", s) for s in value.split(".")):
-        raise LabError("Invalid traffic host allowlist")
-    return value
+    return host
 
 
-def check_entry(path, directory=False):
-    safe_path(path)
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return False
-    kind = stat.S_ISDIR if directory else stat.S_ISREG
-    if not kind(info.st_mode) or info.st_uid != os.getuid():
-        raise LabError("Traffic state must be caller-owned directories/regular files")
-    if not directory and info.st_nlink != 1:
-        raise LabError("Traffic files must be single-link (no hardlinks)")
-    if info.st_mode & 0o077:
-        raise LabError("Traffic state must be private to the caller")
-    return True
-
-
-def read_json(path):
-    if not check_entry(path):
-        raise LabError("Missing traffic metadata")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd) as stream:
-        info = os.fstat(stream.fileno())
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_nlink != 1
-            or info.st_mode & 0o077
-            or info.st_size > 16384
-        ):
-            raise LabError("Invalid traffic metadata")
-        try:
-            value = json.load(stream)
-        except (ValueError, UnicodeError) as exc:
-            raise LabError("Invalid traffic metadata") from exc
-    if not isinstance(value, dict):
-        raise LabError("Invalid traffic metadata")
-    return value
-
-
-def write_file(path, content, mode=0o600):
-    # Exclusive writes: never truncate a foreign file or reuse a mutable run config.
-    safe_path(path)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
-    with os.fdopen(fd, "wb") as stream:
-        os.fchmod(stream.fileno(), mode)
-        stream.write(content)
-        stream.flush()
-        os.fsync(stream.fileno())
-
-
-def write_json(path, value, mode=0o600):
-    check_entry(path)
-    temp = path.with_name(path.name + "." + uuid.uuid4().hex)
-    try:
-        write_file(temp, json.dumps(value, sort_keys=True).encode(), mode)
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-class Backend(ProcessBackend):
+class Backend(LinuxProcesses):
     """Injectable process seam. No HTTP requests or TLS verification shortcuts."""
 
     def __init__(self):
@@ -196,9 +141,9 @@ class Traffic:
             not self.state.is_dir() or self.state.stat().st_uid != os.getuid()
         ):
             raise LabError("Lab state is not owned by the caller")
-        if check_entry(self.root, directory=True):
+        if check_private_entry(self.root, directory=True):
             for path in self.root.rglob("*"):
-                check_entry(path, directory=path.is_dir())
+                check_private_entry(path, directory=path.is_dir())
 
     @contextlib.contextmanager
     def lock(self, readonly=False):
@@ -208,7 +153,7 @@ class Traffic:
             return
         if not readonly:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        check_entry(self.lock_file)
+        check_private_entry(self.lock_file)
         flags = os.O_RDONLY if readonly else os.O_RDWR | os.O_CREAT
         fd = os.open(self.lock_file, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
@@ -237,8 +182,8 @@ class Traffic:
                 return None
             if any(p.name != "lock" for p in self.root.iterdir()):
                 raise LabError("Refusing to claim foreign traffic state")
-            write_json(self.owner_file, {**self.identity, "token": uuid.uuid4().hex})
-        owner = read_json(self.owner_file)
+            write_private_json(self.owner_file, {**self.identity, "token": uuid.uuid4().hex})
+        owner = read_private_json(self.owner_file)
         if any(owner.get(k) != v for k, v in self.identity.items()) or not re.fullmatch(
             r"[0-9a-f]{32}", str(owner.get("token", ""))
         ):
@@ -249,7 +194,7 @@ class Traffic:
         owner = self.owner()
         if not self.lease_file.exists():
             return None
-        lease = read_json(self.lease_file)
+        lease = read_private_json(self.lease_file)
         if not owner or lease.get("token") != owner["token"]:
             raise LabError("Foreign traffic lease")
         pid, process = lease.get("pid"), lease.get("process")
@@ -388,7 +333,7 @@ class Traffic:
             # fresh authorities after each capture restart.
             confdir = self.root / "ca"
             confdir.mkdir(mode=0o700, exist_ok=True)
-            write_file(run / "upstream-ca.pem", bundle)
+            create_private_file(run / "upstream-ca.pem", bundle)
             code, _ = self.tool(
                 "openssl",
                 [
@@ -402,14 +347,16 @@ class Traffic:
             )
             if code:
                 raise LabError("Invalid public upstream certificate bundle")
-            write_file(run / "capture.flows", b"")
+            create_private_file(run / "capture.flows", b"")
             run_config = {
                 "captureAll": capture_all,
                 "allowedHosts": hosts,
                 "fixture": self.fixture,
                 "readyFile": str(run / "ready.json"),
             }
-            write_file(run / "config.json", json.dumps(run_config, sort_keys=True).encode(), 0o400)
+            create_private_file(
+                run / "config.json", json.dumps(run_config, sort_keys=True).encode(), 0o400
+            )
             argv = [
                 self.tools["mitmdump"],
                 "--mode",
@@ -439,7 +386,7 @@ class Traffic:
                 str(run / "capture.flows"),
             ]
             env = {**self.env, "PI_RE_TRAFFIC_CONFIG": str(run / "config.json")}
-            write_file(run / "mitmdump.log", b"")
+            create_private_file(run / "mitmdump.log", b"")
             fd = os.open(run / "mitmdump.log", os.O_WRONLY | os.O_NOFOLLOW)
             launched = None
             try:
@@ -468,7 +415,7 @@ class Traffic:
                         "captureMode": "all" if capture_all else "exact-hosts",
                         "allowedHosts": hosts,
                     }
-                    write_json(self.lease_file, launched)
+                    write_private_json(self.lease_file, launched)
                 finally:
                     signal.pthread_sigmask(signal.SIG_SETMASK, mask)
                 lease = launched
@@ -482,7 +429,10 @@ class Traffic:
                         and (run / "ready.json").exists()
                         and (confdir / "mitmproxy-ca-cert.pem").exists()
                     ):
-                        if read_json(run / "ready.json") != {"configured": True, "version": 1}:
+                        if read_private_json(run / "ready.json") != {
+                            "configured": True,
+                            "version": 1,
+                        }:
                             raise LabError("Traffic scope initialization failed")
                         # mitmdump's umask keeps private CA/key/p12/DH material 0600.
                         # Enforce that explicitly after checking every generated path.
@@ -491,7 +441,9 @@ class Traffic:
                                 path.chmod(0o600)
                         public = confdir / "mitmproxy-ca-cert.pem"
                         self.verify_ca(public)
-                        write_file(run / "caCertificate.pem", self.public_certificates(public))
+                        create_private_file(
+                            run / "caCertificate.pem", self.public_certificates(public)
+                        )
                         if not self.live(lease):
                             raise LabError("Owned traffic process exited during startup")
                         return self.result("running", lease, reused=False)
@@ -503,7 +455,7 @@ class Traffic:
                 # verified identity, not untrusted/stale metadata or a global kill.
                 if launched:
                     self.stop_process(launched, force=True)
-                    if self.lease_file.exists() and read_json(self.lease_file) == launched:
+                    if self.lease_file.exists() and read_private_json(self.lease_file) == launched:
                         self.lease_file.unlink()
                 raise
 
@@ -514,16 +466,16 @@ class Traffic:
         ):
             raise LabError("Owned traffic lease scope metadata mismatch")
         run = self.root / lease["run"]
-        if not check_entry(run, directory=True) or not check_entry(
+        if not check_private_entry(run, directory=True) or not check_private_entry(
             self.root / "ca", directory=True
         ):
             raise LabError("Owned traffic run is incomplete")
         for name in ("capture.flows", "upstream-ca.pem", "mitmdump.log"):
-            if not check_entry(run / name):
+            if not check_private_entry(run / name):
                 raise LabError("Owned traffic run is incomplete")
         config = run / "config.json"
         if (
-            read_json(config)
+            read_private_json(config)
             != {
                 "captureAll": capture_all,
                 "allowedHosts": hosts,
@@ -533,12 +485,12 @@ class Traffic:
             or stat.S_IMODE(config.stat().st_mode) != 0o400
         ):
             raise LabError("Owned traffic run configuration mismatch")
-        if read_json(run / "ready.json") != {"configured": True, "version": 1}:
+        if read_private_json(run / "ready.json") != {"configured": True, "version": 1}:
             raise LabError("Owned traffic scope initialization mismatch")
         self.verify_ca(run / "caCertificate.pem")
 
     def verify_ca(self, path):
-        if not check_entry(path):
+        if not check_private_entry(path):
             raise LabError("Owned public MITM CA certificate is missing")
         self.public_certificates(path)
         code, _ = self.tool("openssl", ["x509", "-in", str(path), "-checkend", "0", "-noout"])

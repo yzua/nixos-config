@@ -5,72 +5,27 @@ import argparse
 import contextlib
 import copy
 import fcntl
-import json
 import os
 import stat
-import tempfile
 import time
 from pathlib import Path
 
+from private_fs import (
+    check_config_file,
+    claim_private_directory,
+    read_config_object,
+    read_private_json,
+    replace_config_object,
+    safe_path,
+    sync_directory,
+    write_private_json,
+)
+
 FILES = ("settings.json", "models.json", "auth.json")
 
-
-def reject_symlinks(path):
-    for item in (path, *path.parents):
-        if item.is_symlink():
-            raise ValueError("RE paths must not contain symlinks")
-
-
-def private_directory(path):
-    reject_symlinks(path)
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if not path.is_dir() or path.stat().st_uid != os.getuid():
-        raise ValueError("RE state must belong to the caller")
-    os.chmod(path, 0o700)
-
-
-def regular(path):
-    reject_symlinks(path)
-    if path.exists():
-        info = path.stat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
-            raise ValueError("Private configuration must be caller-owned single-link regular files")
-
-
-def read_object(path):
-    regular(path)
-    if not path.exists():
-        return {}
-    try:
-        value = json.loads(path.read_text())
-    except (ValueError, OSError) as error:
-        raise ValueError(f"Invalid private configuration: {path.name}") from error
-    if not isinstance(value, dict):
-        raise ValueError(f"Private configuration must be an object: {path.name}")
-    return value
-
-
-def sync_directory(path):
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def write_private(path, value):
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w") as stream:
-            json.dump(value, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        sync_directory(path.parent)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+# launcher.py still imports these historical names.
+read_object = read_config_object
+reject_symlinks = safe_path
 
 
 def legacy_process_running(agent_dir):
@@ -207,12 +162,12 @@ def compatible_additions(models, auth, legacy_models, legacy_auth, default_provi
 
 def merge_missing_configuration(source_dir, backup):
     with native_file_locks(source_dir):
-        settings, models, auth = (read_object(source_dir / name) for name in FILES)
+        settings, models, auth = (read_config_object(source_dir / name) for name in FILES)
         merged_models, merged_auth, counts = compatible_additions(
             models,
             auth,
-            read_object(backup / "models.json"),
-            read_object(backup / "auth.json"),
+            read_config_object(backup / "models.json"),
+            read_config_object(backup / "auth.json"),
             settings.get("defaultProvider"),
         )
         # Models first makes crash recovery idempotent: a newly added provider must
@@ -222,22 +177,22 @@ def merge_missing_configuration(source_dir, backup):
             ("auth.json", auth, merged_auth),
         ):
             if after != before:
-                write_private(source_dir / name, after)
+                replace_config_object(source_dir / name, after)
         return counts
 
 
 def initialize(agent_dir, state_dir, source_dir):
     # Keep this legacy argument name for the init CLI; it is now the live shared directory.
-    reject_symlinks(source_dir)
+    safe_path(source_dir)
     source = source_dir.resolve()
     for destination in (agent_dir, state_dir):
         resolved = destination.resolve()
         if resolved.is_relative_to(source) or source.is_relative_to(resolved):
             raise ValueError("Legacy RE state and the shared agent directory must not overlap")
-    private_directory(state_dir)
-    private_directory(agent_dir)
+    claim_private_directory(state_dir)
+    claim_private_directory(agent_dir)
     lock_path = state_dir / "initialize.lock"
-    regular(lock_path)
+    check_config_file(lock_path)
     descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(descriptor, "a") as lock:
         if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):
@@ -246,13 +201,13 @@ def initialize(agent_dir, state_dir, source_dir):
         # Every launch runs this check; parallel launches wait their turn rather than fail.
         fcntl.flock(lock, fcntl.LOCK_EX)
         marker = state_dir / "shared-config-v1.json"
-        regular(marker)
+        check_config_file(marker)
         # Normal launches validate paths, not credential contents concurrently being refreshed.
         for name in FILES:
-            regular(source_dir / name)
-            regular(agent_dir / name)
+            check_config_file(source_dir / name)
+            check_config_file(agent_dir / name)
         if marker.exists():
-            if read_object(marker).get("agentDir") != str(source_dir):
+            if read_private_json(marker).get("agentDir") != str(source_dir):
                 raise ValueError("Shared Pi configuration location changed; review the migration")
             if any((agent_dir / name).exists() for name in FILES):
                 raise ValueError(
@@ -263,8 +218,8 @@ def initialize(agent_dir, state_dir, source_dir):
         # including an update through an already-open descriptor. No copy/unlink window,
         # truncated archive, cross-filesystem rename, or overwrite of previous backups.
         backup = agent_dir.parent / "backups" / "shared-config-v1"
-        private_directory(backup)
-        private_directory(source_dir)
+        claim_private_directory(backup)
+        claim_private_directory(source_dir)
         sync_directory(backup.parent)
         sync_directory(backup.parent.parent)
         with native_file_locks(agent_dir):
@@ -273,8 +228,8 @@ def initialize(agent_dir, state_dir, source_dir):
                     "Close all legacy RE sessions before migrating to shared Pi configuration"
                 )
             for name in FILES:
-                read_object(agent_dir / name)
-                read_object(backup / name)
+                read_config_object(agent_dir / name)
+                read_config_object(backup / name)
                 if (agent_dir / name).exists() and (backup / name).exists():
                     raise ValueError(
                         "Legacy RE files reappeared during migration; close old sessions and review both copies"
@@ -291,7 +246,7 @@ def initialize(agent_dir, state_dir, source_dir):
             if any((agent_dir / name).exists() for name in FILES):
                 raise ValueError("Legacy RE files reappeared during migration; close old sessions")
             merged = merge_missing_configuration(source_dir, backup)
-            write_private(
+            write_private_json(
                 marker,
                 {
                     "version": 1,

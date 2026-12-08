@@ -147,7 +147,7 @@ class ProfileTests(unittest.TestCase):
         (self.agent / "auth.json").write_text(
             json.dumps({"rea-only": {"type": "api_key", "key": "SYNTHETIC-RE"}})
         )
-        original = initializer.write_private
+        original = initializer.replace_config_object
 
         def interrupt(path, value):
             if path == self.source / "auth.json":
@@ -155,7 +155,7 @@ class ProfileTests(unittest.TestCase):
             original(path, value)
 
         with (
-            patch.object(initializer, "write_private", side_effect=interrupt),
+            patch.object(initializer, "replace_config_object", side_effect=interrupt),
             self.assertRaises(OSError),
         ):
             self.initialize()
@@ -261,8 +261,9 @@ class ProfileTests(unittest.TestCase):
             originals[name] = b'{"legacy": true}'
             (self.agent / name).write_bytes(originals[name])
         script = f"""
-import importlib.util, os
+import importlib.util, os, sys
 from pathlib import Path
+sys.path.insert(0, {str(CODE)!r})
 spec = importlib.util.spec_from_file_location("migration", {str(CODE / "initialize.py")!r})
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
