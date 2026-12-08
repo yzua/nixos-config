@@ -12,6 +12,7 @@ done
 python3 -B tests/pi_test_support.py
 
 bash tests/workflow.sh
+node --test tests/pi-subagents-unit.test.mjs
 node --test tests/pi-subagents-recall.test.mjs
 bun test tests/pi-network-diagnostics.test.ts
 for suite in \

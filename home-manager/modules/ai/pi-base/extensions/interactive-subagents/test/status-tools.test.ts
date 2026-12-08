@@ -10,7 +10,10 @@ import type { RunningSubagent } from "../pi-extension/subagents/managed-run.ts";
 test("registered steering applies the monitor override only after a successful send", async () => {
   // Never risk running this fixture against a real caller's mux. The standard
   // offline runner supplies this private root and substitutes all mux operations.
-  assert.ok(process.env.PI_RECALL_ROOT, "Use tests/pi-subagents-recall.test.mjs's closed loader");
+  assert.ok(
+    process.env.PI_RECALL_ROOT,
+    "Run through tests/pi-subagents-unit.test.mjs's closed loader",
+  );
   assert.ok(
     process.execArgv.some((arg) => arg.endsWith("/pi-subagents-recall/loader.mjs")),
     "The closed mux loader is required",

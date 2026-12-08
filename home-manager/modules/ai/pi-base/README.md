@@ -432,8 +432,9 @@ extensions. `python3 tests/pi-config.py` and `python3 tests/pi-subagents.py`
 check writable-config migration, provider-family selection/inheritance, pre-pane
 refusals, steering/resume fences, and child reliability through the installed Pi
 loader, with isolated settings, a mock provider, and fake tmux.
-`node --test tests/pi-subagents-recall.test.mjs` exercises the production catalog,
-status monitor, launch, and evidence interfaces offline, plus steering,
+`node --test tests/pi-subagents-unit.test.mjs` runs the extension's own unit suites
+(`extensions/interactive-subagents/test/`) offline through the closed loader.
+`node --test tests/pi-subagents-recall.test.mjs` exercises steering,
 reload/restart recall, supervisor fencing, cold recovery and legacy migration on
 both backends. `python3 tests/pi-herdr.py` checks native Herdr selection even with
 outer tmux variables, atomic input, separate named tabs, ownership across server

@@ -48,12 +48,7 @@ import {
   runningChildrenCount,
 } from "../pi-extension/subagents/subagent-done.ts";
 import subagentDoneExtension from "../pi-extension/subagents/subagent-done.ts";
-import "./child-launch.test.ts";
 import { ChildLaunch } from "../pi-extension/subagents/child-launch.ts";
-import "./run-evidence.test.ts";
-import "./agent-catalog.test.ts";
-import "./run-status-monitor.test.ts";
-import "./catalog-tools.test.ts";
 import { AgentCatalog } from "../pi-extension/subagents/agent-catalog.ts";
 const bundledCatalog = new AgentCatalog(() => ({
   package: fileURLToPath(new URL("../agents", import.meta.url)),
@@ -1278,7 +1273,7 @@ describe("tool registration", () => {
     assert.match(result.content[0].text, /not a known agent/i);
   });
 
-  it("exposes a debloated schema: agent+task required, name/model/cwd optional, no override knobs", () => {
+  it("exposes a debloated schema: agent+task required, name/model/thinking/cwd optional, no override knobs", () => {
     const { api, registeredTools } = createMockExtensionApi();
     (subagentsModule as any).default(api);
 
@@ -1288,8 +1283,8 @@ describe("tool registration", () => {
     const props = subagentTool.parameters.properties;
     assert.deepEqual(
       Object.keys(props).sort(),
-      ["agent", "cwd", "model", "name", "task"],
-      "only agent/task/name/model/cwd should remain",
+      ["agent", "cwd", "model", "name", "task", "thinking"],
+      "only agent/task/name/model/thinking/cwd should remain",
     );
     assert.deepEqual(
       [...(subagentTool.parameters.required ?? [])].sort(),
