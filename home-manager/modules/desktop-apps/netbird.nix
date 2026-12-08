@@ -1,8 +1,22 @@
-# Open the NetBird VPN client from the desktop launcher.
-
-{ pkgs, ... }:
+# Open the NetBird VPN client from the desktop launcher and at login.
 
 {
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+{
+  imports = [ ../desktop/autostart.nix ];
+
+  # Reuse the launcher below, including its daemon-control group handling.
+  desktop.autostart.netbird.argv = [
+    (lib.getExe' pkgs.glib "gio")
+    "launch"
+    "${config.home.profileDirectory}/share/applications/netbird.desktop"
+  ];
+
   xdg.desktopEntries.netbird = {
     name = "NetBird";
     comment = "Manage the NetBird VPN connection";

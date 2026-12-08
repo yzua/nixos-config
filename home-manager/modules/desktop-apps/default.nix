@@ -1,26 +1,18 @@
-# Install graphical desktop apps and import their app-specific settings.
+# Desktop-only graphical apps and hardware controls; shared apps come from common.nix.
 
 { pkgs, ... }:
 
 {
   imports = [
     ./easyeffects.nix
-    ./firefox.nix
-    ./keepassxc.nix
-    ./netbird.nix
     ./peripherals.nix
     ./room-camera.nix
-    ./vesktop.nix
     ./yubikey.nix
   ];
 
-  # These apps need no extra extensions.
+  # These apps need no extra settings.
   home.packages = [
-    pkgs.google-chrome
-    pkgs.localsend
     pkgs.obs-studio
-    pkgs.qbittorrent
     pkgs.sqlitebrowser
-    pkgs.telegram-desktop
   ];
 }

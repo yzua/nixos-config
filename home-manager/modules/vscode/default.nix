@@ -2,6 +2,7 @@
 
 {
   config,
+  lib,
   pkgs,
   setup,
   ...
@@ -14,7 +15,12 @@ let
   );
 in
 {
-  imports = [ ../writable-files.nix ];
+  imports = [
+    ../desktop/autostart.nix
+    ../writable-files.nix
+  ];
+
+  desktop.autostart.vscode.argv = [ (lib.getExe config.programs.vscode.package) ];
 
   # Home Manager's userSettings option links settings.json into the read-only
   # store. Extensions write to that file, so reset a writable Nix baseline.

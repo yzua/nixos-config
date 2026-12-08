@@ -190,8 +190,9 @@ or background service. Device actions require an explicit request.
 - `home-manager/`: user apps and preferences. Under `modules/`, `desktop/`
   groups GNOME, Niri, and Noctalia settings; `desktop-apps/` owns applications;
   `terminal/` groups CLI tools, terminal/shell settings, tmux, and Git.
-  The desktop entry point is `home-manager/home.nix`; the laptop has its own
-  import list in `home-manager/laptop.nix`.
+  The entry points `home-manager/home.nix` (desktop) and `home-manager/laptop.nix`
+  import the shared `home-manager/common.nix` and list only their differences;
+  shared host settings live in `modules/nixos/base.nix`.
   [Shared skills ownership](home-manager/modules/ai/skills.md) explains pinned
   preparation, mutable installed copies, and installation limitations.
 - `justfile`: command menu and checks; `scripts/generation.sh`: build/review policy,

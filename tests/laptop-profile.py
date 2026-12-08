@@ -58,6 +58,7 @@ home = nixeval.home(
     """c: {
       packages = map (p: p.pname or p.name) c.home.packages;
       niri = c.xdg.configFile."niri/config.kdl".text;
+      autostart = builtins.attrNames c.desktop.autostart;
       voice = c.systemd.user.services.voxtype.Service.ExecStart;
       reInitialized = builtins.hasAttr "initializePiRe" c.home.activation;
       vpnLauncher = builtins.hasAttr "netbird" c.xdg.desktopEntries;
@@ -71,12 +72,12 @@ for required in ["codex-no-auto-daemon", "opencode-cli", "pi-re", "voxtype", "wh
     assert any(name.startswith(required) for name in packages), required
 assert "scale 2" in home["niri"]
 assert "touchpad {" in home["niri"]
-assert "spawn-at-startup" in home["niri"]
 assert "voxtype-pi-action" in home["niri"]
 assert home["voice"] and home["reInitialized"] and home["vpnLauncher"]
-assert "mullvad-vpn.desktop" in home["niri"]
-assert "netbird.desktop" in home["niri"]
-assert home["niri"].count("spawn-at-startup") == 8
+# The laptop starts the same desktop apps and VPN clients as the desktop.
+assert set(home["autostart"]) == {
+    *("noctalia", "ghostty", "firefox", "vscode", "telegram", "vesktop", "mullvad", "netbird")
+}, home["autostart"]
 assert "XF86KbdBrightnessUp" in home["niri"]
 assert "XF86KbdBrightnessDown" in home["niri"]
 assert "Mod+Shift+S" in home["niri"]

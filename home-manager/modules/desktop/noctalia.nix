@@ -2,6 +2,7 @@
 
 {
   config,
+  lib,
   pkgs,
   ...
 }:
@@ -10,9 +11,26 @@ let
   colors = config.lib.stylix.colors.withHashtag;
   toml = pkgs.formats.toml { };
   json = pkgs.formats.json { };
+  startup = pkgs.writeShellApplication {
+    name = "noctalia-audio-startup";
+    runtimeInputs = [ (import ./audio-ready.nix { inherit pkgs; }) ];
+    text = ''
+      # Noctalia can otherwise miss the default output during early login.
+      # Keep the desktop available even when no sound device is connected.
+      wait-for-audio-output || echo "Starting Noctalia without a ready audio output" >&2
+      exec ${lib.getExe pkgs.noctalia}
+    '';
+  };
 in
 {
+  imports = [ ./autostart.nix ];
+
   home.packages = [ pkgs.noctalia ];
+  # The graphical shell starts before every app.
+  desktop.autostart.noctalia = {
+    argv = [ (lib.getExe startup) ];
+    order = 0;
+  };
 
   xdg.configFile."noctalia/palettes/Stylix.json".source =
     json.generate "noctalia-stylix-palette.json"

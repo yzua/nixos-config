@@ -1,8 +1,16 @@
 # Ghostty terminal with on-demand GNOME integration and automatic shell hooks.
 
-{ lib, ... }:
+{ config, lib, ... }:
 
 {
+  imports = [ ../desktop/autostart.nix ];
+
+  # The terminal opens right after the desktop shell.
+  desktop.autostart.ghostty = {
+    argv = [ (lib.getExe config.programs.ghostty.package) ];
+    order = 100;
+  };
+
   programs.ghostty = {
     enable = true;
     # Ghostty injects integration into its initial Bash or Zsh shell itself.

@@ -13,16 +13,9 @@ let
   colors = config.lib.stylix.colors.withHashtag;
   ghostty = lib.getExe pkgs.ghostty;
   noctalia = lib.getExe pkgs.noctalia;
-  noctaliaStartup = pkgs.writeShellApplication {
-    name = "noctalia-audio-startup";
-    runtimeInputs = [ (import ./audio-ready.nix { inherit pkgs; }) ];
-    text = ''
-      # Noctalia can otherwise miss the default output during early login.
-      # Keep the desktop available even when no sound device is connected.
-      wait-for-audio-output || echo "Starting Noctalia without a ready audio output" >&2
-      exec ${noctalia}
-    '';
-  };
+  autostart = lib.sort (a: b: if a.order == b.order then a.name < b.name else a.order < b.order) (
+    lib.mapAttrsToList (name: entry: entry // { inherit name; }) config.desktop.autostart
+  );
   typingBoosterToggle = pkgs.writeShellApplication {
     name = "toggle-typing-booster";
     runtimeInputs = [
@@ -35,6 +28,8 @@ let
   primaryMonitor = lib.findFirst (monitor: monitor.primary) null setup.monitors;
 in
 {
+  imports = [ ./autostart.nix ];
+
   xdg.configFile."niri/config.kdl".text = ''
     ${lib.concatMapStringsSep "\n" (monitor: ''
       output "${monitor.match}" {
@@ -151,20 +146,10 @@ in
       open-focused false
     }
 
-    spawn-at-startup "${lib.getExe noctaliaStartup}"
-    spawn-at-startup "${ghostty}"
-    ${lib.optionalString setup.desktop.fullAutostart ''
-      spawn-at-startup "${lib.getExe config.programs.firefox.package}"
-      spawn-at-startup "${lib.getExe config.programs.vscode.package}"
-      spawn-at-startup "${lib.getExe' pkgs.telegram-desktop "Telegram"}"
-      spawn-at-startup "${lib.getExe config.programs.nixcord.vesktop.package}"
-    ''}
-    ${lib.optionalString setup.desktop.vpnAutostart ''
-      // Launch the Mullvad GUI supplied by the active NixOS VPN service.
-      spawn-at-startup "${lib.getExe' pkgs.glib "gio"}" "launch" "/run/current-system/sw/share/applications/mullvad-vpn.desktop"
-      // Reuse NetBird's launcher, including its daemon-control group handling.
-      spawn-at-startup "${lib.getExe' pkgs.glib "gio"}" "launch" "${config.home.profileDirectory}/share/applications/netbird.desktop"
-    ''}
+    // App modules own these entries through desktop.autostart.
+    ${lib.concatMapStrings (entry: ''
+      spawn-at-startup ${lib.concatMapStringsSep " " builtins.toJSON entry.argv}
+    '') autostart}
 
     binds {
       Mod+Shift+Slash { show-hotkey-overlay; }
@@ -175,12 +160,10 @@ in
       Mod+Shift+B repeat=false { spawn "${lib.getExe typingBoosterToggle}"; }
       Mod+V { spawn "${noctalia}" "msg" "panel-toggle" "clipboard"; }
       Mod+S { spawn "${noctalia}" "msg" "panel-toggle" "control-center"; }
-      ${lib.optionalString setup.desktop.voice ''
-        Mod+D repeat=false { spawn "${voiceAction}" "dictation-toggle"; }
-        Mod+X repeat=false { spawn "${voiceAction}"; }
-        Mod+Shift+X repeat=false { spawn "${voiceAction}" "reset"; }
-        Mod+Shift+Escape repeat=false { spawn "${voiceAction}" "cancel"; }
-      ''}
+      Mod+D repeat=false { spawn "${voiceAction}" "dictation-toggle"; }
+      Mod+X repeat=false { spawn "${voiceAction}"; }
+      Mod+Shift+X repeat=false { spawn "${voiceAction}" "reset"; }
+      Mod+Shift+Escape repeat=false { spawn "${voiceAction}" "cancel"; }
       Mod+Shift+Comma { spawn "${noctalia}" "msg" "settings-toggle"; }
       Alt+Tab { spawn "${noctalia}" "msg" "window-switcher"; }
       Mod+Home { spawn "${noctalia}" "msg" "session" "lock"; }
@@ -191,7 +174,7 @@ in
       XF86AudioMicMute repeat=false { spawn "${noctalia}" "msg" "mic-mute"; }
       XF86MonBrightnessUp { spawn "${noctalia}" "msg" "brightness-up"; }
       XF86MonBrightnessDown { spawn "${noctalia}" "msg" "brightness-down"; }
-      ${lib.optionalString setup.desktop.touchpad ''
+      ${lib.optionalString setup.keyboard.macbook ''
         XF86KbdBrightnessUp { spawn "${noctalia}" "msg" "keyboard-backlight-up"; }
         XF86KbdBrightnessDown { spawn "${noctalia}" "msg" "keyboard-backlight-down"; }
         XF86KbdLightOnOff repeat=false { spawn "${noctalia}" "msg" "keyboard-backlight-toggle"; }

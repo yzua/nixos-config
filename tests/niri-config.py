@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate generated Niri configs for every home output and fixture monitor setups."""
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -22,26 +23,29 @@ class NiriConfig(unittest.TestCase):
             "homeConfigurations",
             'builtins.mapAttrs (_: h: h.config.xdg.configFile."niri/config.kdl".text)',
         )
+        cls.autostart = nixeval.apply(
+            "homeConfigurations",
+            "builtins.mapAttrs (_: h: h.config.desktop.autostart)",
+        )
         # Fixture setups reuse one real output's packages and module context.
         cls.generated = nixeval.evaluate(
             """
   home = flake.homeConfigurations.${builtins.getEnv "CONFIG_TEST_OUTPUT"};
-  desktop = { voice = true; fullAutostart = true; vpnAutostart = true; touchpad = false; };
-  niriFor = monitors: desktop: (import (root + "/home-manager/modules/desktop/niri.nix") {
+  desk = { touchpad = false; macbook = false; };
+  niriFor = monitors: hardware: (import (root + "/home-manager/modules/desktop/niri.nix") {
     inherit (home) pkgs;
     inherit (home) config;
     lib = flake.inputs.nixpkgs.lib;
     aiPackages = flake.inputs.llm-agents.packages.${builtins.currentSystem};
     setup = {
-      inherit monitors desktop;
-      keyboard = { layouts = [ "us" ]; toggle = "grp:caps_toggle"; };
+      inherit monitors;
+      desktop.touchpad = hardware.touchpad;
+      keyboard = { layouts = [ "us" ]; toggle = "grp:caps_toggle"; inherit (hardware) macbook; };
     };
   }).xdg.configFile."niri/config.kdl".text;
 in {
-  niriAutomatic = niriFor [] desktop;
-  niriLaptop = niriFor [] {
-    voice = false; fullAutostart = false; vpnAutostart = false; touchpad = true;
-  };
+  niriAutomatic = niriFor [] desk;
+  niriMacbook = niriFor [] { touchpad = true; macbook = true; };
   niriMultiple = niriFor [
     {
       match = "Fixture Portrait";
@@ -59,7 +63,7 @@ in {
       position = { x = 0; y = 0; };
       primary = true;
     }
-  ] desktop;
+  ] desk;
 }
 """,
             {"CONFIG_TEST_OUTPUT": nixeval.output_names("homeConfigurations")[0]},
@@ -101,18 +105,44 @@ in {
         self.assertNotIn("open-on-output", config)
         self.assertIn('workspace "1" {', config)
 
-    def test_niri_laptop_omits_heavy_startup_and_voice(self):
-        config = self.generated["niriLaptop"]
-        self.assertIn("touchpad {", config)
-        self.assertIn("natural-scroll", config)
-        self.assertIn("XF86KbdBrightnessUp", config)
-        self.assertIn("XF86KbdBrightnessDown", config)
-        self.assertIn("Mod+Shift+S", config)
-        self.assertIn("Mod+Shift+BackSpace", config)
-        self.assertEqual(config.count("spawn-at-startup"), 2)
-        self.assertNotIn("voxtype-pi-action", config)
-        self.assertNotIn("mullvad-vpn.desktop", config)
-        self.assertNotIn("netbird.desktop", config)
+    def test_macbook_hardware_adds_touchpad_and_missing_keys(self):
+        macbook, desktop = self.generated["niriMacbook"], self.generated["niriAutomatic"]
+        for line in (
+            "touchpad {",
+            "natural-scroll",
+            "XF86KbdBrightnessUp",
+            "XF86KbdBrightnessDown",
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line, macbook)
+                self.assertNotIn(line, desktop)
+        # MacBook keyboards lack Print Screen and Home, so they get alternatives.
+        for bind in ("Mod+Shift+S {", "Mod+Shift+BackSpace {"):
+            with self.subTest(bind=bind):
+                self.assertIn(bind, macbook)
+                self.assertNotIn(bind, desktop)
+
+    def test_autostart_spawns_each_owned_entry_once_in_order(self):
+        for output, entries in self.autostart.items():
+            with self.subTest(output=output):
+                # Both profiles start the shell, terminal, apps and VPN clients.
+                self.assertEqual(
+                    set(entries),
+                    {"noctalia", "ghostty", "firefox", "vscode", "telegram", "vesktop"}
+                    | {"mullvad", "netbird"},
+                )
+                ordered = sorted(entries.items(), key=lambda item: (item[1]["order"], item[0]))
+                self.assertEqual([name for name, _ in ordered[:2]], ["noctalia", "ghostty"])
+                expected = [
+                    "spawn-at-startup " + " ".join(json.dumps(arg) for arg in entry["argv"])
+                    for _, entry in ordered
+                ]
+                spawned = [
+                    line.strip()
+                    for line in self.outputs[output].splitlines()
+                    if line.strip().startswith("spawn-at-startup")
+                ]
+                self.assertEqual(spawned, expected)
 
     def test_niri_monitor_shortcuts_and_named_workspaces(self):
         for output, config in self.outputs.items():

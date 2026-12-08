@@ -27,10 +27,6 @@
   boot.loader.efi.canTouchEfiVariables = true;
   boot.loader.systemd-boot.configurationLimit = 5;
 
-  networking.hostName = setup.hostName;
-  networking.networkmanager.enable = true;
-  time.timeZone = setup.timeZone;
-
   # Broadwell uses i915/Mesa; the i965 VA-API driver supplies video decoding.
   boot.initrd.kernelModules = [ "i915" ];
   hardware.graphics = {
@@ -47,7 +43,6 @@
   services.mbpfan.enable = true;
   services.upower.enable = true;
   services.power-profiles-daemon.enable = true;
-  zramSwap.enable = true;
 
   # Keep remote administration available after the temporary bootstrap exits.
   services.openssh = {
@@ -60,18 +55,8 @@
     };
   };
 
-  programs.zsh.enable = true;
-  environment.pathsToLink = [ "/share/zsh" ];
-  users.users.${setup.username} = {
-    isNormalUser = true;
-    description = setup.username;
-    shell = pkgs.zsh;
-    extraGroups = [
-      "networkmanager"
-      "wheel"
-      "kvm"
-    ];
-  };
+  # The on-demand Android lab emulator needs KVM.
+  users.users.${setup.username}.extraGroups = [ "kvm" ];
 
   system.stateVersion = setup.stateVersion.system;
 }
