@@ -12,6 +12,7 @@ let
     "network-diagnostics.ts"
     "codex-lb-session.ts"
     "upstream-retry.ts"
+    "exit-on-quit.ts"
     "our-free-model.ts"
     "freepi-provider.ts"
     "opencode-cli"

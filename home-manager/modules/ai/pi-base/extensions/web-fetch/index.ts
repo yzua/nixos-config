@@ -10,6 +10,8 @@ const USER_AGENT =
 const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024;
 const MAX_PDF_SIZE = 20 * 1024 * 1024;
+// One page must not flood the context: about 12k tokens per call, paged with `offset`.
+const MAX_OUTPUT_CHARS = 50_000;
 const MIN_USEFUL_CONTENT = 500;
 
 const turndown = new TurndownService({
@@ -535,6 +537,12 @@ export default function (pi: ExtensionAPI) {
 
     parameters: Type.Object({
       url: Type.String({ description: "URL to fetch" }),
+      offset: Type.Optional(
+        Type.Number({
+          description:
+            "Character offset to continue from when an earlier result was truncated. Omit for the start.",
+        }),
+      ),
     }),
 
     async execute(_toolCallId, params, signal) {
@@ -545,11 +553,18 @@ export default function (pi: ExtensionAPI) {
       }
 
       const header = result.title ? `# ${result.title}\n\nSource: ${result.url}\n\n---\n\n` : "";
+      const total = result.content.length;
+      const start = Math.min(Math.max(0, Math.floor(params.offset ?? 0)), total);
+      const end = Math.min(start + MAX_OUTPUT_CHARS, total);
+      const notice =
+        end < total
+          ? `\n\n[Truncated: characters ${start}-${end} of ${total}. Call web_fetch again with offset=${end} to continue.]`
+          : "";
       return {
         content: [
           {
             type: "text" as const,
-            text: header + result.content,
+            text: header + result.content.slice(start, end) + notice,
           },
         ],
         details: {

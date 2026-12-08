@@ -53,7 +53,7 @@ const SubagentParams = Type.Object({
   model: Type.Optional(
     Type.String({
       description:
-        "Model override within the parent's provider family (overrides agent default). Omit to inherit the parent's current model when the profile has none.",
+        "Leave unset unless the user named a model: guessed IDs fail the launch. When set, it must be an exact registered ID in the parent's provider family (overrides agent default). Unset inherits the parent's current model when the profile has none.",
     }),
   ),
   thinking: Type.Optional(

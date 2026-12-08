@@ -299,9 +299,21 @@ class Extensions(unittest.TestCase):
                 self.assertFalse(result["isError"], "Response within the byte limit was rejected")
                 chars = result["result"]["details"]["chars"]
                 self.assertEqual(chars, 2621440)
-                text = result["result"]["content"][0]["text"]
+                first = result["result"]["content"][0]["text"]
+                self.assertIn(
+                    "[Truncated: characters 0-50000 of 2621440. Call web_fetch again with offset=50000",
+                    first,
+                )
+                self.assertLess(len(first), 51000)
+                tail = self.call(
+                    "web_fetch",
+                    {"url": self.base + f"/bounds/text/{transport}/{boundary}", "offset": chars - 100},
+                    self.web / "index.ts",
+                )
+                text = tail["result"]["content"][0]["text"]
                 self.assertTrue(text.endswith("x" if boundary == "below" else "é"))
-                self.assertNotIn("�", text)
+                self.assertNotIn("Truncated", text)
+                self.assertNotIn("�", first + text)
 
     def test_web_cancels_oversize_streams_and_known_lengths(self):
         for transport in ["chunked", "length"]:

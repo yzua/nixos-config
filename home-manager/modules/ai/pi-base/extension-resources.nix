@@ -25,6 +25,7 @@ pkgs.buildNpmPackage {
     cp ${./extensions/network-diagnostics.ts} "$resources/network-diagnostics.ts"
     cp ${./extensions/codex-lb-session.ts} "$resources/codex-lb-session.ts"
     cp ${./extensions/upstream-retry.ts} "$resources/upstream-retry.ts"
+    cp ${./extensions/exit-on-quit.ts} "$resources/exit-on-quit.ts"
     cp ${./extensions/our-free-model.ts} "$resources/our-free-model.ts"
     substitute ${./extensions/freepi-provider.ts} "$resources/freepi-provider.ts" \
       --replace-fail 'const NODE = "node";' 'const NODE = "${pkgs.lib.getExe pkgs.nodejs_24}";'

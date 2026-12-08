@@ -34,7 +34,8 @@ let
       for bin in "$out/lib/${finalAttrs.pname}/node_modules/.bin/"*; do
         [ -f "$bin" ] || continue
         makeWrapper "$bin" "$out/bin/$(basename "$bin")" \
-          --prefix PATH : "${pkgs.nodejs}/bin"
+          --prefix PATH : "${pkgs.nodejs}/bin" \
+          --set-default CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS 1
       done
       test -x "$out/bin/chrome-devtools"
       test -x "$out/bin/chrome-devtools-mcp"

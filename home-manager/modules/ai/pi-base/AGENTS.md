@@ -10,7 +10,24 @@ Delegate focused independent exploration to scout, researcher, or reviewer. Keep
 
 Use `web_fetch` to read a known URL. When extraction fails or a page needs interaction, load the Chrome DevTools CLI skill. Each browser task should use its own page ID and close only pages it created.
 
-Use native sessions and compaction for conversation history. Record durable project decisions in short project notes when useful. Report what changed, how it was verified, and any remaining limitations.
+Use native sessions and compaction for conversation history. Record durable project decisions in short project notes when useful.
+
+## Replies
+
+- Start every final answer with a nutshell of two or three plain-English lines: what is done and what is not.
+- End every final answer with a `State:` line (committed? pushed? deployed or activated? verified?) and the single next step, or "Done, nothing left".
+- When the next step is obvious and reversible, take it. Ask only when the choice is really mine: one short question with a recommended default.
+- Before a run that will take more than a few minutes, say roughly how long and what you are waiting for.
+- A pasted image path (for example `/tmp/pi-clipboard-*.png`) is an image: read it before answering.
+
+## Git
+
+- Pull `main` before starting. Never switch branches in the main checkout; do separate work in a worktree and land it on `main`. Leave no unfinished work behind in a worktree.
+
+## Skills and subagents
+
+- Global skills live in `~/.agents/skills/<name>/SKILL.md`; repository skills in `<repo>/.agents/skills/<name>/SKILL.md`.
+- Do not pass a `model` to a subagent unless I named one. Guessed model IDs fail.
 
 ## Coding discipline
 
@@ -19,4 +36,4 @@ Use native sessions and compaction for conversation history. Record durable proj
 - **Simplicity first.** Implement the smallest solution that satisfies the request. Add abstractions, configurability, and defensive handling only for demonstrated requirements or failure modes, not speculative future needs.
 - **Surgical changes.** Keep every changed line tied to the request and match existing style. Leave unrelated code, comments, and formatting alone; mention unrelated issues rather than fixing them. Remove imports, variables, and functions made unused by your changes, while leaving pre-existing dead code unless asked.
 - **Verifiable goals.** Define success before implementing; for multi-step work, give a brief plan with a check for each step. For bugs, reproduce the failure with a regression test when feasible; for refactors, check behavior before and after. Run the relevant checks, address failures caused by your changes, and report any verification blockers rather than claiming success.
-- **Evidence report.** For implementation work, finish with changed paths and a concise `Criterion | Check (command or source) | Result` table covering the acceptance criteria. Use PASS only for observed success; include command exit status or specific source evidence. Mark failures FAIL, unrun or blocked checks NOT RUN with a reason, and irrelevant checks N/A with a reason. Distinguish pre-existing failures and evidence invalidated by later edits. Redact secrets from commands/output; keep trivial changes to one evidence row.
+- **Evidence.** For implementation work, say in one line how it was verified (the command or source and its result). Give the full `Criterion | Check | Result` table only for `/verify` or when asked. Never claim success for a check that was not run; redact secrets.

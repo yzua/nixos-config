@@ -7,3 +7,20 @@ The environment is Linux (NixOS). Prefer a project's `nix develop` shell when av
 Use `gh` for GitHub. Read a relevant skill's full instructions before following it.
 
 Use parallel agents for focused independent work when available, with at most two delegated tasks running at once. Keep one writer per checkout; use separate Git worktrees for independent concurrent changes. Wait for actual completion results, inspect critical findings, and run appropriate checks before reporting success. Preserve unrelated work.
+
+## Replies
+
+- Start every final answer with a nutshell of two or three plain-English lines: what is done and what is not.
+- End every final answer with a `State:` line (committed? pushed? deployed or activated? verified?) and the single next step, or "Done, nothing left".
+- When the next step is obvious and reversible, take it. Ask only when the choice is really mine: one short question with a recommended default.
+- Before a run that will take more than a few minutes, say roughly how long and what you are waiting for.
+- A pasted image path (for example `/tmp/pi-clipboard-*.png`) is an image: read it before answering.
+
+## Git
+
+- Pull `main` before starting. Never switch branches in the main checkout; do separate work in a worktree and land it on `main`. Leave no unfinished work behind in a worktree.
+
+## Skills and subagents
+
+- Global skills live in `~/.agents/skills/<name>/SKILL.md`; repository skills in `<repo>/.agents/skills/<name>/SKILL.md`.
+- Do not pass a `model` to a subagent unless I named one. Guessed model IDs fail.
