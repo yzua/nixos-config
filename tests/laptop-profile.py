@@ -1,42 +1,18 @@
 #!/usr/bin/env python3
-"""Evaluate selected laptop hardware, lab, voice, and VPNs without activation."""
+"""Evaluate MacBook outputs' hardware, lab, voice, and VPNs without activation.
 
-import json
-import re
-import subprocess
+The laptop is whichever system output enables the MacBook FaceTime HD camera,
+paired with its `user@host` home output; the machine running the test is irrelevant.
+"""
 
+import nixeval
 
-def evaluate(group, name, expression):
-    if not re.fullmatch(r"[a-zA-Z0-9_.@-]+", name):
-        raise ValueError("Invalid output name")
-    return json.loads(
-        subprocess.check_output(
-            [
-                "nix",
-                "eval",
-                "--json",
-                "--no-write-lock-file",
-                f'.#{group}."{name}".config',
-                "--apply",
-                expression,
-            ],
-            text=True,
-        )
-    )
+laptops = nixeval.select_systems("c: c.hardware.facetimehd.enable")
+assert len(laptops) == 1, f"Expected one MacBook system output, found {laptops}"
+system_name = laptops[0]
+(home_name,) = [home for system, home in nixeval.output_pairs() if system == system_name]
 
-
-system_name, home_name = subprocess.check_output(
-    [
-        "bash",
-        "-eu",
-        "-c",
-        'source scripts/config.sh; select_system; select_home; printf "%s\\n%s\\n" "$NIXOS_CONFIG" "$HOME_CONFIG"',
-    ],
-    text=True,
-).splitlines()
-
-system = evaluate(
-    "nixosConfigurations",
+system = nixeval.system(
     system_name,
     """c: {
       inherit (c.networking) hostName;
@@ -56,7 +32,6 @@ system = evaluate(
       netbird = c.services.netbird.clients.default.name;
       tailscale = c.services.tailscale.enable;
       tailscaleFlags = c.services.tailscale.extraSetFlags;
-      camera = c.hardware.facetimehd.enable;
       trim = c.services.fstrim.enable;
       graphicsPackages = map (p: p.pname or p.name) c.hardware.graphics.extraPackages;
       kvm = builtins.elem "kvm" c.users.users.${builtins.head c.services.openssh.settings.AllowUsers}.extraGroups;
@@ -67,7 +42,7 @@ assert system["stateVersion"] == "26.05"
 assert all(system[key] for key in ["wifi", "niri", "gnome", "fan", "power"])
 assert all(system[key].startswith("/dev/disk/by-uuid/") for key in ["root", "boot"])
 assert not system["steam"] and not system["tlp"]
-assert all(system[key] for key in ["mullvad", "tailscale", "camera", "trim", "kvm"])
+assert all(system[key] for key in ["mullvad", "tailscale", "trim", "kvm"])
 assert system["netbird"]
 assert "intel-vaapi-driver" in system["graphicsPackages"]
 assert "--accept-dns=false" in system["tailscaleFlags"]
@@ -78,8 +53,7 @@ assert not system["ssh"]["settings"]["PasswordAuthentication"]
 assert not system["ssh"]["settings"]["KbdInteractiveAuthentication"]
 assert system["ssh"]["settings"]["PermitRootLogin"] == "no"
 
-home = evaluate(
-    "homeConfigurations",
+home = nixeval.home(
     home_name,
     """c: {
       packages = map (p: p.pname or p.name) c.home.packages;

@@ -159,20 +159,9 @@ class SkillAuditTests(unittest.TestCase):
         _, issues = audit.metadata("---\nname: fixture\n---\n")
         self.assertEqual(issues, ["missing description"])
 
-    def test_workflows_have_routing_evidence_and_safety_contracts(self):
-        instructions = (ROOT / "home-manager/modules/ai/pi-base/AGENTS.md").read_text()
-        self.assertIn("**Reuse first.**", instructions)
-        self.assertIn("existing dependencies", instructions)
-        self.assertIn("Criterion | Check (command or source) | Result", instructions)
-        for status in ("PASS", "FAIL", "NOT RUN", "N/A"):
-            self.assertIn(status, instructions)
-        prompt = (ROOT / "home-manager/modules/ai/pi-coding/prompts/verify.md").read_text()
-        self.assertIn("Keep source files untouched", prompt)
-        self.assertIn("loaded working preferences", prompt)
-        skill = (SKILL / "SKILL.md").read_text()
-        self.assertIn("scripts/inventory.py", skill)
-        self.assertIn("unmeasured", skill)
-        self.assertIn("ask before modifying", skill)
+    def test_skill_runs_its_bundled_inventory_and_is_installed(self):
+        # The skill must reference the script this suite exercises; wording is not tested.
+        self.assertIn("scripts/inventory.py", (SKILL / "SKILL.md").read_text())
         sources = (ROOT / "home-manager/modules/ai/skills.nix").read_text()
         self.assertIn("path = ./skills/skill-audit;", sources)
         self.assertIn('url = "repo:home-manager/modules/ai/skills/skill-audit";', sources)

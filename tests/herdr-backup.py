@@ -13,6 +13,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
+from nixeval import evaluate
+
 SOURCE = Path(__file__).resolve().parents[1] / "home-manager/modules/ai/herdr-backup.py"
 spec = importlib.util.spec_from_file_location("herdr_backup", SOURCE)
 backup = importlib.util.module_from_spec(spec)
@@ -425,10 +427,33 @@ class LayoutBackup(unittest.TestCase):
         self.assertFalse((self.config / "nested").exists())
 
     def test_activation_guard_warns_while_timer_reports_failure(self):
-        module = SOURCE.with_suffix(".nix").read_text()
-        self.assertIn("if ! run", module)
-        self.assertIn("WARNING:", module)
-        self.assertIn("TimeoutStartSec", module)
+        module = evaluate("""
+  packages = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  lib = packages.lib // { hm.dag.entryAfter = after: data: { inherit after data; }; };
+  herdr = import (root + "/home-manager/modules/ai/herdr-backup.nix") {
+    inherit lib;
+    pkgs = packages // { writeShellScript = _: _: "/fixture/herdr-layout-backup"; };
+    aiPackages.herdr = { type = "derivation"; name = "herdr";
+      outPath = "/fixture/herdr"; meta.mainProgram = "herdr"; };
+    config.xdg = { configHome = "/fixture/config"; stateHome = "/fixture/state"; };
+  };
+in {
+  activation = herdr.home.activation.backupHerdrLayouts.data;
+  timeout = herdr.systemd.user.services.herdr-layout-backup.Service.TimeoutStartSec;
+}
+""")
+        self.assertTrue(module["timeout"], "The timer's backup must not hang indefinitely")
+        # A failing backup warns but never aborts activation; success stays quiet.
+        for status, warns in ((1, True), (0, False)):
+            with self.subTest(status=status):
+                result = subprocess.run(
+                    ["bash", "-eu", "-c", f"run() {{ return {status}; }}\n" + module["activation"]],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("WARNING:" in result.stderr, warns)
         with (
             patch.object(
                 backup.subprocess,

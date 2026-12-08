@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
 """Run the shared writable-file activation against a disposable home and check its callers."""
 
-import json
 import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from nixeval import apply, evaluate
+
 FIXTURE = """
-let
-  root = builtins.toPath (builtins.getEnv "CONFIG_TEST_REPO");
-  flake = builtins.getFlake (toString root);
   env = builtins.getEnv;
   home = flake.inputs.home-manager.lib.homeManagerConfiguration {
     pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
@@ -42,32 +39,12 @@ let
 in home.config.home.activation.writableFiles
 """
 # Every caller's declaration, read from the real outputs rather than a chosen host.
-CALLERS = """
-let
-  flake = builtins.getFlake (builtins.getEnv "CONFIG_TEST_REPO");
-in builtins.mapAttrs (_: home: {
+CALLERS = """builtins.mapAttrs (_: home: {
   inherit (home.config.home) homeDirectory;
   inherit (home.config.xdg) configHome;
   files = builtins.mapAttrs (_: file: { inherit (file) target policy mode; })
     home.config.home.writableFiles;
-}) flake.homeConfigurations
-"""
-
-
-def evaluate(expression, environment=None):
-    result = subprocess.run(
-        ["nix", "eval", "--impure", "--offline", "--no-write-lock-file", "--json"]
-        + ["--expr", expression],
-        cwd=ROOT,
-        env=dict(os.environ, CONFIG_TEST_REPO=str(ROOT), **(environment or {})),
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(result.stderr)
-    return json.loads(result.stdout)
+})"""
 
 
 class WritableFileActivation(unittest.TestCase):
@@ -212,7 +189,7 @@ class WritableFileActivation(unittest.TestCase):
 
 class WritableFileCallers(unittest.TestCase):
     def test_each_output_declares_paths_from_its_own_home(self):
-        outputs = evaluate(CALLERS)
+        outputs = apply("homeConfigurations", CALLERS)
         self.assertTrue(outputs)
         for name, output in outputs.items():
             home, config = output["homeDirectory"], output["configHome"]

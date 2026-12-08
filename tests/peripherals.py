@@ -1,24 +1,15 @@
 #!/usr/bin/env python3
 """Verify scoped USB controls without probing hardware; run after previews."""
 
-import json
 import re
 import shlex
 import subprocess
 from pathlib import Path
 
+from nixeval import apply
 
-def evaluate(output, expression):
-    return json.loads(
-        subprocess.check_output(
-            ["nix", "eval", "--json", "--no-write-lock-file", output, "--apply", expression],
-            text=True,
-        )
-    )
-
-
-systems = evaluate(
-    ".#nixosConfigurations",
+systems = apply(
+    "nixosConfigurations",
     """hosts: builtins.mapAttrs (_: h: let c = h.config; in {
       enabled = c.services.ratbagd.enable;
       openrgbServer = c.services.hardware.openrgb.enable;
@@ -106,8 +97,8 @@ for name, config in systems.items():
         )
     print(f"{name}: mouse service, device-scoped seat ACLs, no RGB server or I2C access")
 
-homes = evaluate(
-    ".#homeConfigurations",
+homes = apply(
+    "homeConfigurations",
     """homes: builtins.mapAttrs (_: h: let
       c = h.config;
       tools = builtins.filter (p: (p.pname or p.name) == "cooler-status") c.home.packages;

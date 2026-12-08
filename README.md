@@ -132,12 +132,14 @@ Markdown, including links and structures that affect rendering, without
 requiring line wrapping or headings in prompt fragments. For quick focused
 checks, use `just lint-ts`, `just lint-python`, `just lint-shell`, or
 `just lint-markdown`.
-With the laptop outputs selected, `python3 -B tests/laptop-profile.py` evaluates
-its hardware, lab/voice, VPN, power, and key-only SSH invariants without building
-or activating.
 Run `just test` for the explicit offline regression suites, including generation
-workflows, voice actions, Pi extensions/subagents, and the RE profile/lab mocks.
-These tests use isolated fixtures without activation or paid model calls.
+workflows, voice actions, Pi extensions/subagents, the RE profile/lab mocks, and
+configuration suites such as `tests/laptop-profile.py` (MacBook hardware, lab/voice,
+VPN, power, and key-only SSH invariants). Configuration suites evaluate flake
+outputs by name through `tests/nixeval.py`, so results do not depend on the host
+running them. These tests use isolated fixtures without activation or paid model
+calls. Suites that need a prior build or a live session are listed as manual in
+`scripts/test.sh`; it fails if a suite is in neither list.
 The default `nix develop` shell alone does not supply all test prerequisites.
 Generated-config tests require managed Niri and tmux; local-source skill tests
 require the managed skills CLI. Pi suites also require Node.js, Herdr, Bun,
