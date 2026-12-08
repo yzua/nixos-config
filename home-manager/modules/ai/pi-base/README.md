@@ -404,6 +404,12 @@ runs, returning structured outcomes that `index.ts` turns into tool results.
 `presentation.ts` writes result messages and the widget; the result renderer
 unwraps the same presentation rather than parsing its wording separately.
 
+`SubagentSessionStore` in `session-store.ts` owns every sidecar beside a
+Subagent session file (loadout, writer lease, exit report, owner claim, owner
+lock, owner-v2 provenance and pending question): paths, validation and atomic
+writes. It takes an fs adapter so its tests run in memory; on-disk formats are
+unchanged, so existing sessions stay recallable.
+
 `RunStatusMonitor` in `status.ts` owns activity interpretation, timestamp/sequence
 fencing, successful-send overrides, and capped stall/recovery notifications. Its
 explicit-time operations leave timers and widget updates to `RunDisplay` in

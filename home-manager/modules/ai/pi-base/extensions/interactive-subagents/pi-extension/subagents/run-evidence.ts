@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readScreenAsync, surfaceExists } from "./tmux.ts";
 import { isHerdrSurface } from "./herdr.ts";
+import { SubagentSessionStore } from "./session-store.ts";
 
 /** Protocol evidence is independent of the diagnostic presented to the user.
  * An error sidecar can precede writer exit. Pane loss needs writer-death proof;
@@ -23,22 +24,11 @@ export function terminalExit(screen: string): PollResult | undefined {
 
 function readExitSidecar(sessionFile?: string): PollResult | undefined {
   if (!sessionFile) return undefined;
-  try {
-    const file = `${sessionFile}.exit`;
-    if (!existsSync(file)) return undefined;
-    const data = JSON.parse(readFileSync(file, "utf-8"));
-    rmSync(file, { force: true });
-    if (data?.type === "error") {
-      const errorMessage =
-        typeof data.errorMessage === "string" && data.errorMessage.trim() !== ""
-          ? data.errorMessage
-          : "Subagent exited with stopReason=error (no errorMessage in sidecar).";
-      return { reason: "error", evidence: "sidecar", exitCode: 1, errorMessage };
-    }
-    return { reason: "done", evidence: "sidecar", exitCode: 0 };
-  } catch {
-    return undefined;
-  }
+  const exit = new SubagentSessionStore(sessionFile).takeExit();
+  if (!exit) return undefined;
+  return exit.type === "error"
+    ? { reason: "error", evidence: "sidecar", exitCode: 1, errorMessage: exit.errorMessage }
+    : { reason: "done", evidence: "sidecar", exitCode: 0 };
 }
 
 /** Supervision protocol polling, not a terminal operation. No exit sidecar

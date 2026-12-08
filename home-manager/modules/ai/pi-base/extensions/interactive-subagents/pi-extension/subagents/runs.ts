@@ -2,7 +2,7 @@
 // loadout resolution and one launch path for initial and resumed runs.
 // ManagedRuns owns panes, ownership, supervision and result delivery.
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { getSubagentActivityFile } from "./activity.ts";
@@ -26,6 +26,7 @@ import {
   resolveNameInRegistry,
   seedSubagentSessionFile,
 } from "./session.ts";
+import { SubagentSessionStore } from "./session-store.ts";
 import { createStatusState, type RunStatusMonitor } from "./status.ts";
 import { isMuxAvailable, muxSetupHint, sendCommand } from "./tmux.ts";
 
@@ -182,8 +183,7 @@ function completedLegacyRun(
   // launch acknowledgement invalidates that evidence. Modern provenance is
   // durable independently of the claim, so this never excuses a lost v2 owner.
   try {
-    if (existsSync(`${sessionFile}.owner.json`) || existsSync(`${sessionFile}.owner-v2`))
-      return false;
+    if (new SubagentSessionStore(sessionFile).hasOwnershipProvenance()) return false;
     let finished = false;
     let scriptFile: string | undefined;
     for (const entry of ctx.sessionManager.getBranch?.() ?? []) {
@@ -712,23 +712,13 @@ export class SubagentRuns {
   /**
    * Detect an `ask_question` signal from a still-running subagent and notify the
    * orchestrator without ending the subagent. Each subagent has its own
-   * `${sessionFile}.ask` file and its own watcher, so parallel questions from
-   * multiple subagents are delivered independently. The file is deleted after
-   * delivery so it fires once per question (a subagent may ask again later).
+   * question sidecar and its own watcher, so parallel questions from multiple
+   * subagents are delivered independently. Each question is consumed once
+   * (a subagent may ask again later).
    */
   private deliverPendingQuestion(running: RunningSubagent): void {
-    const askFile = `${running.sessionFile}.ask`;
-    let payload: any = null;
-    try {
-      if (!existsSync(askFile)) return;
-      payload = JSON.parse(readFileSync(askFile, "utf-8"));
-    } catch {
-      // Malformed/partway-written file — drop it and move on.
-    }
-    try {
-      unlinkSync(askFile);
-    } catch {}
-    if (!payload?.question) return;
+    const question = new SubagentSessionStore(running.sessionFile).takeQuestion();
+    if (!question) return;
 
     const name = running.name; // unique per session (deduped at spawn) — targets the reply
     const sessionId = existsSync(running.sessionFile) ? getSessionId(running.sessionFile) : null;
@@ -738,12 +728,12 @@ export class SubagentRuns {
     this.pi?.sendMessage(
       {
         customType: "subagent_question",
-        content: `Sub-agent "${name}" asks (${formatElapsed(elapsed)}):\n\n${payload.question}${replyHint}`,
+        content: `Sub-agent "${name}" asks (${formatElapsed(elapsed)}):\n\n${question}${replyHint}`,
         display: true,
         details: {
           name,
           agent: running.agent,
-          question: payload.question,
+          question,
           ...(sessionId ? { sessionId } : {}),
         },
       },

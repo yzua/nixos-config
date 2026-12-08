@@ -14,8 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
-import { isProfilePolicy } from "./profile-policy.ts";
+import { dirname, join } from "node:path";
+import { BOOT_ID_PATTERN, SubagentSessionStore, type SubagentLoadout } from "./session-store.ts";
 
 export interface SessionEntry {
   type: string;
@@ -81,104 +81,28 @@ export function seedSubagentSessionFile(params: {
   writeFileSync(params.childSessionFile, lines.join("\n") + "\n", "utf8");
 }
 
-/**
- * A snapshot of everything needed to reconstruct a subagent's sandbox when its
- * session is later resumed via `subagent_message({ sessionId })`.
- *
- * Written next to the session file as `<sessionFile>.loadout.json` at spawn
- * time. Resume replays this exact snapshot so the reincarnated process gets the
- * same `--no-extensions` + `--tools` restriction, model, identity, spawn
- * whitelist, cwd, and config dir it originally ran with — instead of falling
- * back to pi's default (all global extensions + full toolset). Storing the
- * resolved loadout (rather than re-deriving from the agent `.md` by name) keeps
- * resume faithful even if the agent definition is later edited, moved, or
- * deleted.
- */
-export interface SubagentLoadout {
-  /** Explicit-load origin; absent in historical native coding loadouts. */
-  profilePolicy?: import("./profile-policy.ts").ProfilePolicy;
-  /** Agent profile name (for PI_SUBAGENT_AGENT); null for agentless spawns. */
-  agent: string | null;
-  /** The `--tools` allowlist string, or null when the spawn was unrestricted. */
-  toolAllowlist: string | null;
-  /** Qualified model pinned at spawn; null only in historical/unknown-parent loadouts. */
-  model: string | null;
-  /** Thinking level appended to the model as `model:level`, or null. */
-  thinking: string | null;
-  /** How the identity text was applied: append/replace, or null. */
-  systemPromptMode: "append" | "replace" | null;
-  /** The system-prompt/identity text, only when it lived in the system prompt. */
-  identity: string | null;
-  /** Agents this subagent was allowed to spawn (for PI_SUBAGENT_ALLOWED). */
-  spawnable: string[] | null;
-  /** Whether the agent auto-exits (informational; resume forces autonomous). */
-  autoExit: boolean;
-  /** Working directory the subagent ran in, or null. */
-  cwd: string | null;
-  /** PI_CODING_AGENT_DIR the subagent resolved config/extensions from, or null. */
-  agentDir: string | null;
-}
+// Loadout and writer-lease sidecars are owned by session-store.ts; these
+// helpers keep their established names for callers.
+export type { SubagentLoadout, SubagentWriterLease } from "./session-store.ts";
+export { isSubagentLoadout } from "./session-store.ts";
 
 /** Path of the loadout sidecar written next to a subagent session file. */
 export function loadoutSidecarPath(sessionFile: string): string {
-  return `${sessionFile}.loadout.json`;
+  return new SubagentSessionStore(sessionFile).path("loadout");
 }
 
 /** Persist a subagent's resolved sandbox loadout beside its session file. */
 export function writeSubagentLoadout(sessionFile: string, loadout: SubagentLoadout): void {
-  try {
-    writeFileSync(loadoutSidecarPath(sessionFile), JSON.stringify(loadout), "utf8");
-  } catch {
-    // Best-effort: a missing snapshot only means resume will refuse, never that
-    // it launches unrestricted.
-  }
-}
-
-/** Validate durable sandbox metadata before trusting it for recall or resume. */
-export function isSubagentLoadout(value: unknown): value is SubagentLoadout {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const v = value as Record<string, unknown>;
-  const nullableString = (key: string) => v[key] === null || typeof v[key] === "string";
-  return (
-    ["agent", "toolAllowlist", "model", "thinking", "identity", "cwd", "agentDir"].every(
-      nullableString,
-    ) &&
-    (v.systemPromptMode === null ||
-      v.systemPromptMode === "append" ||
-      v.systemPromptMode === "replace") &&
-    (v.spawnable === null ||
-      (Array.isArray(v.spawnable) && v.spawnable.every((a) => typeof a === "string"))) &&
-    typeof v.autoExit === "boolean" &&
-    (v.profilePolicy === undefined || isProfilePolicy(v.profilePolicy))
-  );
+  new SubagentSessionStore(sessionFile).writeLoadout(loadout);
 }
 
 /** Read a subagent's loadout snapshot, or null if absent/unparseable. */
 export function readSubagentLoadout(sessionFile: string): SubagentLoadout | null {
-  try {
-    const p = loadoutSidecarPath(sessionFile);
-    if (!existsSync(p)) return null;
-    const parsed = JSON.parse(readFileSync(p, "utf8"));
-    return isSubagentLoadout(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  return new SubagentSessionStore(sessionFile).readLoadout();
 }
 
-export interface SubagentWriterLease {
-  version: 1;
-  sessionFile: string;
-  runningChildId: string;
-  token: string;
-  pid: number;
-  startTime: string;
-  machineId: string;
-  bootId: string;
-  pidNamespace: string;
-}
-
-const BOOT_ID_PATTERN = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-
+// Host and process identity stay here (not in the store): they are facts about
+// this machine and boot, read from /etc and /proc, not session sidecars.
 function hostBootIdentity(): { machineId: string; bootId: string; pidNamespace: string } {
   const machineId = readFileSync("/etc/machine-id", "utf8").trim();
   const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
@@ -217,19 +141,16 @@ export function writeSubagentWriterLease(
 ): void {
   if (!runningChildId || !token) throw new Error("Missing writer lease identity");
   const identity = processIdentity(process.pid);
-  const lease: SubagentWriterLease = {
+  const store = new SubagentSessionStore(sessionFile);
+  store.writeWriterLease({
     version: 1,
-    sessionFile: resolve(sessionFile),
+    sessionFile: store.sessionFile,
     runningChildId,
     token,
     pid: process.pid,
     startTime: identity.startTime,
     ...hostBootIdentity(),
-  };
-  const file = `${lease.sessionFile}.writer.json`;
-  const tmp = `${file}.tmp-${randomUUID()}`;
-  writeFileSync(tmp, JSON.stringify(lease), { flag: "wx" });
-  renameSync(tmp, file);
+  });
 }
 
 /** No kill(), stale screen, or completion sidecar is authority across muxes. */
@@ -239,24 +160,8 @@ export function inspectSubagentWriterLease(
   token: string,
 ): "live" | "dead" | "unknown" {
   try {
-    const lease = JSON.parse(readFileSync(`${resolve(sessionFile)}.writer.json`, "utf8"));
-    if (
-      lease.version !== 1 ||
-      lease.sessionFile !== resolve(sessionFile) ||
-      lease.runningChildId !== runningChildId ||
-      lease.token !== token ||
-      !Number.isSafeInteger(lease.pid) ||
-      lease.pid <= 0 ||
-      typeof lease.startTime !== "string" ||
-      !/^\d+$/.test(lease.startTime) ||
-      typeof lease.machineId !== "string" ||
-      !/^[a-f0-9]{32}$/.test(lease.machineId) ||
-      typeof lease.bootId !== "string" ||
-      !BOOT_ID_PATTERN.test(lease.bootId) ||
-      typeof lease.pidNamespace !== "string" ||
-      !/^pid:\[\d+\]$/.test(lease.pidNamespace)
-    )
-      return "unknown";
+    const lease = new SubagentSessionStore(sessionFile).readWriterLease(runningChildId, token);
+    if (!lease) return "unknown";
     const host = hostBootIdentity();
     if (lease.machineId !== host.machineId) return "unknown";
     if (lease.bootId !== host.bootId) return "dead";

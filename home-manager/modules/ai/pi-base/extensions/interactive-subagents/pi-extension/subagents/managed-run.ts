@@ -1,31 +1,20 @@
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { SubagentActivityState } from "./activity.ts";
-import { isHerdrSurface } from "./herdr.ts";
 import { currentProfilePolicy } from "./profile-policy.ts";
 import {
   countSessionEntryLines,
   findLastAssistantMessage,
   getNewEntries,
   getSessionId,
-  isSubagentLoadout,
   inspectSubagentWriterLease,
   summarizeSessionStats,
   type SessionStats,
   type SubagentLoadout,
 } from "./session.ts";
+import { SubagentSessionStore, type ResultPolicy, type SessionOwner } from "./session-store.ts";
 import type { SubagentStatusState } from "./status.ts";
 import { pollForExit, terminalExit } from "./run-evidence.ts";
 import {
@@ -79,14 +68,6 @@ export interface RunningSubagent {
   interactive: boolean;
 }
 
-type ResultPolicy =
-  | { kind: "initial" }
-  | {
-      kind: "resume";
-      entryCountBefore: number;
-      sessionId: string;
-    };
-
 export type LaunchPlan = {
   launchScriptFile: string;
   scriptPreamble: string;
@@ -105,23 +86,6 @@ export type LaunchPlan = {
 
 export class RunOwnershipError extends Error {}
 
-type SessionOwner = {
-  version: 2;
-  /** Writer identity, unchanged when supervision is recalled. */
-  token: string;
-  /** Fences obsolete watchers, including ones with a terminal read in flight. */
-  supervisor: string;
-  sessionFile: string;
-  surface: string;
-  mux: string;
-  run: Omit<RunningSubagent, "abortController">;
-  policy: ResultPolicy;
-  loadout: SubagentLoadout | null;
-  delivered: boolean;
-  /** A crash around dispatch is unknown, not a shell safe to steer. */
-  phase: "prepared" | "dispatched";
-};
-
 /** Own a pane from creation through result delivery, regardless of session policy.
  * Callers prepare the session and sandbox; they never register or watch a run.
  * UI observation stays outside this module, but failures in it cannot leak a pane.
@@ -136,23 +100,14 @@ export class ManagedRuns {
   // Locks serialize inspection and replacement across runtimes AND processes.
   // A crash during launch leaves an unknown lock: refuse, never guess it is safe.
   private lockSession(sessionFile: string): () => void {
-    const lock = `${resolve(sessionFile)}.owner.lock`;
-    mkdirSync(dirname(lock), { recursive: true });
+    const store = new SubagentSessionStore(sessionFile);
     try {
-      mkdirSync(lock);
+      return store.lock();
     } catch {
       throw new RunOwnershipError(
-        `Cannot safely resume: session ownership is busy or unknown (${lock}).`,
+        `Cannot safely resume: session ownership is busy or unknown (${store.path("lock")}).`,
       );
     }
-    return () => {
-      try {
-        rmdirSync(lock);
-      } catch {
-        // A leftover/unknown lock remains fail-closed. Cleanup failure must not
-        // reject background supervision or prevent completion/error delivery.
-      }
-    };
   }
 
   private muxIdentity(): string {
@@ -172,14 +127,7 @@ export class ManagedRuns {
   }
 
   private writeOwner(owner: SessionOwner): void {
-    const file = `${owner.sessionFile}.owner.json`;
-    const tmp = `${file}.tmp-${randomUUID()}`;
-    try {
-      writeFileSync(tmp, JSON.stringify(owner), { flag: "wx" });
-      renameSync(tmp, file);
-    } finally {
-      if (existsSync(tmp)) unlinkSync(tmp);
-    }
+    new SubagentSessionStore(owner.sessionFile).writeOwner(owner);
   }
 
   private owns(running: RunningSubagent): boolean {
@@ -198,65 +146,12 @@ export class ManagedRuns {
   }
 
   private readOwner(sessionFile: string): SessionOwner | undefined {
-    const file = `${resolve(sessionFile)}.owner.json`;
+    const store = new SubagentSessionStore(sessionFile);
     try {
-      const owner = JSON.parse(readFileSync(file, "utf8"));
-      if (
-        owner.version !== 2 ||
-        typeof owner.token !== "string" ||
-        !owner.token ||
-        owner.sessionFile !== resolve(sessionFile) ||
-        typeof owner.surface !== "string" ||
-        !(/^%\d+$/.test(owner.surface) || isHerdrSurface(owner.surface)) ||
-        typeof owner.mux !== "string" ||
-        !/^(?:herdr:.+:\d+:\d+:\d+|\/[^,]+,\d+:\d+:\d+:\d+)$/.test(owner.mux) ||
-        typeof owner.supervisor !== "string" ||
-        !owner.supervisor ||
-        typeof owner.delivered !== "boolean" ||
-        !(owner.phase === "prepared" || owner.phase === "dispatched") ||
-        !owner.run ||
-        Array.isArray(owner.run) ||
-        owner.run.sessionFile !== owner.sessionFile ||
-        owner.run.surface !== owner.surface ||
-        typeof owner.run.parentArtifactDir !== "string" ||
-        resolve(owner.run.parentArtifactDir) !== owner.run.parentArtifactDir ||
-        typeof owner.run.id !== "string" ||
-        !owner.run.id ||
-        typeof owner.run.name !== "string" ||
-        !owner.run.name ||
-        typeof owner.run.task !== "string" ||
-        !Number.isFinite(owner.run.startTime) ||
-        owner.run.startTime < 0 ||
-        typeof owner.run.interactive !== "boolean" ||
-        !["agent", "launchScriptFile", "activityFile", "sentinelFile", "cli"].every(
-          (key) => owner.run[key] === undefined || typeof owner.run[key] === "string",
-        ) ||
-        !(owner.run.cli === undefined || owner.run.cli === "claude") ||
-        !(owner.run.cli === "claude" ? owner.run.sentinelFile : owner.run.activityFile) ||
-        !owner.run.statusState ||
-        Array.isArray(owner.run.statusState) ||
-        owner.run.statusState.source !== (owner.run.cli === "claude" ? "claude" : "pi") ||
-        owner.run.statusState.startTimeMs !== owner.run.startTime ||
-        !["starting", "active", "waiting", "stalled", "running"].includes(
-          owner.run.statusState.currentKind,
-        ) ||
-        !owner.policy ||
-        !(
-          owner.policy.kind === "initial" ||
-          (owner.policy.kind === "resume" &&
-            typeof owner.policy.sessionId === "string" &&
-            !!owner.policy.sessionId &&
-            Number.isInteger(owner.policy.entryCountBefore) &&
-            owner.policy.entryCountBefore >= 0)
-        ) ||
-        !(owner.run.cli === "claude" ? owner.loadout === null : isSubagentLoadout(owner.loadout))
-      )
-        throw new Error("invalid owner");
-      return owner;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      return store.readOwner();
+    } catch {
       throw new RunOwnershipError(
-        `Cannot safely resume: corrupt or unknown session ownership (${file}).`,
+        `Cannot safely resume: corrupt or unknown session ownership (${store.path("owner")}).`,
       );
     }
   }
@@ -338,11 +233,7 @@ export class ManagedRuns {
         }
         // Across incarnations, proof of writer death releases local metadata
         // only. Never inspect or close an ID that may now be a foreign pane.
-        for (const suffix of [".exit", ".ask", ".writer.json"]) {
-          const file = `${resolve(sessionFile)}${suffix}`;
-          if (existsSync(file)) unlinkSync(file);
-        }
-        unlinkSync(`${resolve(sessionFile)}.owner.json`);
+        new SubagentSessionStore(sessionFile).releaseOwnership();
       }
       if (signal.aborted) throw new Error("Aborted while claiming subagent session");
       return unlock;
@@ -543,11 +434,7 @@ export class ManagedRuns {
       };
       this.owners.set(running, owner);
       // Persist the pane BEFORE dispatch: even parent death cannot hide a writer.
-      writeFileSync(`${owner.sessionFile}.owner.json`, JSON.stringify(owner), { flag: "wx" });
-      // Retain protocol provenance even if ownership is later missing/corrupt;
-      // old completed-run migration must never excuse a missing modern claim.
-      const marker = `${owner.sessionFile}.owner-v2`;
-      if (!existsSync(marker)) writeFileSync(marker, "2\n", { flag: "wx" });
+      new SubagentSessionStore(owner.sessionFile).createOwner(owner);
       // The registry must survive parent death immediately after dispatch too.
       const registered = register?.(running);
       if (typeof registered === "function") rollbackRegistration = registered;
