@@ -248,29 +248,16 @@ export default function (pi: ExtensionAPI) {
   }
 
   // Override only these providers' generic Responses adapter. Keep their configured
-  // models, endpoint and authentication; use each request's identity, not the
-  // root session's model/ID (nested requests may belong to another session).
+  // models, endpoint and authentication. Pi 1.8+ sends the `session-id` affinity
+  // header itself from each request's identity, so options pass through unchanged.
   for (const provider of ["codex-lb", "codex-daybreak"]) {
     pi.registerProvider(provider, {
       api: "openai-responses",
       streamSimple(model, context, options) {
-        const headers = options?.headers ?? {};
-        const entries = Object.entries(headers);
-        const explicitAlias = entries.some(([name]) => name.toLowerCase() === "session-id");
-        const nativeHeader = entries.find(([name]) => name.toLowerCase() === "session_id");
-        const sessionId = nativeHeader ? nativeHeader[1] : options?.sessionId;
-        const addAlias =
-          options?.cacheRetention !== "none" &&
-          !explicitAlias &&
-          typeof sessionId === "string" &&
-          sessionId.trim().length > 0;
-
-        // Delegate serialization, streaming and usage to Pi. A null or
-        // explicitly supplied alias is an intentional override and stays intact.
+        // Delegate serialization, streaming, usage and affinity headers to Pi.
         const transport = provider === "codex-daybreak" ? daybreakTransport(options) : undefined;
         return openAIResponsesApi().streamSimple(model, context, {
           ...options,
-          headers: addAlias ? { ...headers, "session-id": sessionId } : headers,
           ...(transport
             ? {
                 fetch: transport.fetch,

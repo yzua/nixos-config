@@ -252,17 +252,16 @@ including this workstation's Gruvbox Dark Soft colors. A saved `dark` selection
 uses Pi's own palette. Theme choices stay in writable `~/.pi/agent/settings.json`;
 `/reload` applies settings changes to a running Pi session.
 
-`codex-lb-session.ts` adds the hyphenated `session-id` affinity header to the
-`codex-lb` and `codex-daybreak` providers' generic Responses requests. It uses each
-request's session identity (including nested requests), preserves explicit affinity
-header overrides, and leaves the original `session_id`, cache key, model metadata,
-endpoint and auth unchanged. Other providers/APIs are unaffected. It delegates
-serialization, history conversion, event parsing and usage to Pi's built-in
-Responses adapter. A controlled
-12-request investigation on 2026-10-27 found that the production request path
-lost `session_id`: underscore-only arms had no cache reads, while `session-id`
-arms reached roughly 93% on follow-ups. The exact stripping hop was not isolated;
-this is an end-to-end compatibility workaround, not a guaranteed cache-hit rate.
+`codex-lb-session.ts` overrides the `codex-lb` and `codex-daybreak` providers'
+generic Responses adapter and delegates serialization, history conversion, event
+parsing, usage and cache affinity to Pi's built-in adapter. Since Pi 1.8, Pi itself
+sends the hyphenated `session-id` affinity header from each request's session
+identity (including nested requests); an explicit `session-id` header override,
+or `null` to omit it, is passed through. `tests/pi-codex-cache.py` checks this
+native header so a regression is caught. A controlled 12-request investigation on
+2026-10-27 found that underscore-only `session_id` requests had no cache reads
+through the proxy, while `session-id` requests reached roughly 93% on follow-ups;
+that is an observation, not a guaranteed cache-hit rate.
 
 `codex-daybreak` additionally replaces only that adapter's HTTP fetch with a direct
 Responses WebSocket connection. Every request forces exactly one

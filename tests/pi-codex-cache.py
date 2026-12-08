@@ -326,7 +326,6 @@ class CodexCache(ResponsesTests):
             self.assertEqual(len(self.server.requests), 1, result.stderr)
             _, headers, body = self.server.requests[0]
             self.assertEqual(headers.get("session-id"), body["prompt_cache_key"])
-            self.assertEqual(headers["session_id"], body["prompt_cache_key"])
             if self.provider == "codex-daybreak":
                 self.assertEqual(headers.get("upgrade"), "websocket")
                 self.assertEqual(headers.get("x-codex-lb-required-capability"), "trusted_cyber")
@@ -337,18 +336,19 @@ class CodexCache(ResponsesTests):
                 "Transport support must not widen a restricted child's tools",
             )
 
-    def test_without_fix_reproduces_underscore_only_header(self):
+    def test_pi_sends_hyphenated_affinity_header_without_the_extension(self):
+        # Pi 1.8 replaced the proxy-incompatible `session_id` with `session-id`.
         _, headers, body = self.run_fixture(fix=False)[0]
-        self.assertEqual(headers["session_id"], body["prompt_cache_key"])
-        self.assertNotIn("session-id", headers)
+        self.assertEqual(headers["session-id"], body["prompt_cache_key"])
+        self.assertNotIn("session_id", headers)
 
-    def test_copies_each_actual_request_identity_without_changing_auth_or_payload(self):
+    def test_keeps_each_request_identity_without_changing_auth_or_payload(self):
         requests = self.run_fixture(sessionIds=["first-session", "second-session"])
         self.assertEqual(len(requests), 2)
         for (path, headers, body), sid in zip(requests, ["first-session", "second-session"]):
             self.assertEqual(path, "/v1/responses")
             self.assertEqual(headers["session-id"], sid)
-            self.assertEqual(headers["session_id"], sid)
+            self.assertNotIn("session_id", headers)
             self.assertEqual(body["prompt_cache_key"], sid)
             self.assertEqual(
                 headers["authorization"], f"Bearer PRIVATE_FIXTURE_KEY_{self.provider}"
@@ -358,22 +358,13 @@ class CodexCache(ResponsesTests):
             self.assertEqual(body["reasoning"]["effort"], "low")
             self.assertEqual(body["input"][-1]["content"][0]["text"], "Synthetic fixture")
 
-    def test_explicit_underscore_identity_or_opt_out_controls_the_alias(self):
-        for value in ("caller-session", None):
-            with self.subTest(value=value):
-                self.server.requests.clear()
-                _, headers, _ = self.run_fixture(headers={"session_id": value})[0]
-                if value is None:
-                    self.assertNotIn("session-id", headers)
-                    self.assertNotIn("session_id", headers)
-                else:
-                    self.assertEqual(headers["session-id"], value)
-                    self.assertEqual(headers["session_id"], value)
-
     def test_unrelated_provider_is_unchanged(self):
         _, headers, body = self.run_fixture(provider="unrelated")[0]
-        self.assertEqual(headers["session_id"], body["prompt_cache_key"])
-        self.assertNotIn("session-id", headers)
+        self.server.requests.clear()
+        _, native_headers, native_body = self.run_fixture(provider="unrelated", fix=False)[0]
+        self.assertEqual(headers.get("session-id"), native_headers.get("session-id"))
+        self.assertEqual(body["prompt_cache_key"], native_body["prompt_cache_key"])
+        self.assertEqual(headers.get("session-id"), body["prompt_cache_key"])
 
     def test_explicit_alias_or_null_opt_out_is_preserved_case_insensitively(self):
         for value in ("explicit-session", None):
