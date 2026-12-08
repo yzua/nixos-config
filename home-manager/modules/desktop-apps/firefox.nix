@@ -1,6 +1,11 @@
 # Manage Personal and Work Firefox profiles with shared add-ons, search, and preferences.
 
-{ pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   # Keep official AMO XPIs intact so Firefox can verify their signatures.
@@ -137,6 +142,10 @@ let
   };
 in
 {
+  imports = [ ../desktop/autostart.nix ];
+
+  desktop.autostart.firefox.argv = [ (lib.getExe config.programs.firefox.package) ];
+
   stylix.targets.firefox = {
     profileNames = [
       "personal"

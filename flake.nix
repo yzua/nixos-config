@@ -59,6 +59,8 @@
             "ara"
           ];
           toggle = "grp:caps_toggle";
+          # Built-in MacBook keyboard: backlight keys, but no Print Screen or Home key.
+          macbook = false;
         };
         monitors = [
           {
@@ -86,9 +88,6 @@
           }
         ];
         desktop = {
-          voice = true;
-          fullAutostart = true;
-          vpnAutostart = true;
           touchpad = false;
           fontSizes = {
             desktop = 13;
@@ -238,10 +237,10 @@
           memoryMiB = 2048;
           bootTimeoutSeconds = 300;
         };
+        keyboard = setup.keyboard // {
+          macbook = true;
+        };
         desktop = {
-          voice = true;
-          fullAutostart = true;
-          vpnAutostart = true;
           touchpad = true;
           fontSizes = {
             desktop = 11;

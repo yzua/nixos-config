@@ -1,4 +1,4 @@
-# Shared NixOS basics: locale, Nix features, and system-wide tools.
+# Shared NixOS basics: identity, network, account, locale, Nix features, and tools.
 
 {
   pkgs,
@@ -8,7 +8,26 @@
 }:
 
 {
+  networking.hostName = setup.hostName;
+  networking.networkmanager.enable = true;
+  time.timeZone = setup.timeZone;
   i18n.defaultLocale = setup.locale;
+  # Compressed RAM swap, used before any disk swap.
+  zramSwap.enable = true;
+
+  # Zsh is this account's login shell; expose system package completions to it.
+  programs.zsh.enable = true;
+  environment.pathsToLink = [ "/share/zsh" ];
+  # Hosts add their own groups; the lists merge.
+  users.users.${setup.username} = {
+    isNormalUser = true;
+    description = setup.username;
+    shell = pkgs.zsh;
+    extraGroups = [
+      "networkmanager"
+      "wheel"
+    ];
+  };
 
   programs.nix-ld.enable = true;
 

@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from nixeval import evaluate
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packages/room-camera"
 sys.dont_write_bytecode = True
@@ -204,12 +206,20 @@ class ViewerTests(unittest.TestCase):
             upload.assert_not_called()
 
     def test_no_automatic_recording_or_network_service(self):
-        module = (ROOT / "modules/nixos/desktop/ps5-camera.nix").read_text()
-        self.assertIn('ATTR{idProduct}=="0580"', module)
-        self.assertIn('TAG+="uaccess"', module)
-        self.assertNotIn('MODE="0666"', module)
-        self.assertNotIn("RUN+=", module)
-        self.assertNotIn("systemd.services", module)
+        module = evaluate("""
+  pkgs.writeTextFile = file: file;
+in import (root + "/modules/nixos/desktop/ps5-camera.nix") { inherit pkgs; }
+""")
+        # The module only grants a device ACL: no services, jobs or other options.
+        self.assertEqual(list(module), ["services"])
+        self.assertEqual(list(module["services"]), ["udev"])
+        (rules,) = module["services"]["udev"]["packages"]
+        lines = [line for line in rules["text"].splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('ATTR{idProduct}=="0580"', lines[0])
+        self.assertIn('TAG+="uaccess"', lines[0])
+        self.assertNotIn("MODE=", lines[0])
+        self.assertNotIn("RUN+=", lines[0])
         source = (SOURCE / "camera.py").read_text()
         for forbidden in ("VideoWriter(", "imwrite(", "requests.", "http.server"):
             self.assertNotIn(forbidden, source)

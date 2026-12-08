@@ -8,16 +8,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-configs = json.loads(
-    subprocess.check_output(
-        [
-            "nix",
-            "eval",
-            "--json",
-            "--no-write-lock-file",
-            ".#homeConfigurations",
-            "--apply",
-            """homes: builtins.mapAttrs (_: h: let c = h.config; in {
+from nixeval import apply
+
+configs = apply(
+    "homeConfigurations",
+    """homes: builtins.mapAttrs (_: h: let c = h.config; in {
               niri = c.xdg.configFile."niri/config.kdl".text;
               enabled = c.services.easyeffects.enable;
               presets = c.services.easyeffects.extraPresets;
@@ -28,9 +23,6 @@ configs = json.loads(
               }) (builtins.filter (n: builtins.match "easyeffects/.*" n != null)
                 (builtins.attrNames c.xdg.dataFile)));
             }) homes""",
-        ],
-        text=True,
-    )
 )
 for name, config in configs.items():
     assert "noctalia-audio-startup/bin/noctalia-audio-startup" in config["niri"]

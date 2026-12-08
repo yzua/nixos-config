@@ -79,4 +79,4 @@ This preserves its existing behavior rather than promising rollback it lacks.
 Run `python3 -B tests/skills.py` for isolated preparation/installation regressions.
 The local-source check uses the managed skills CLI with a temporary home and
 network-denying fixtures. Generated activation ordering/dry-run coverage lives
-in `tests/config-artifacts.py`; both suites are included in `just test`.
+in `tests/home-activation.py`; both suites are included in `just test`.

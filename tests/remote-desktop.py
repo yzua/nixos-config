@@ -1,54 +1,37 @@
 #!/usr/bin/env python3
-"""Check detected local streaming roles; optional selectors also allow cross-host checks."""
+"""Check every output's streaming role: Sunshine hosts and Moonlight clients."""
 
 import json
-import os
 import re
 import shlex
 import subprocess
 
+import nixeval
 
-def evaluate(reference, expression):
-    return json.loads(
-        subprocess.check_output(
-            ["nix", "eval", "--json", "--no-write-lock-file", reference, "--apply", expression],
-            text=True,
-        )
+host_count = client_count = 0
+for system_name in nixeval.output_names("nixosConfigurations"):
+    system_ref = f'nixosConfigurations."{system_name}"'
+    host = nixeval.system(
+        system_name,
+        """c: if !c.services.sunshine.enable then null else {
+          sunshine = {
+            inherit (c.services.sunshine) enable autoStart openFirewall capSysAdmin settings applications;
+            cudaDisabled = builtins.elem "-DSUNSHINE_ENABLE_CUDA=OFF" c.services.sunshine.package.cmakeFlags;
+          };
+          firewall = {
+            inherit (c.networking.firewall) enable allInterfaces extraCommands extraInputRules trustedInterfaces;
+            nftables = c.networking.nftables.enable;
+          };
+          wrapper = builtins.hasAttr "sunshine" c.security.wrappers;
+          uinput = c.hardware.uinput.enable;
+          publishing = with c.services.avahi.settings.publish;
+            !disable-publishing || !disable-user-service-publishing;
+          service = c.systemd.user.services.sunshine;
+        }""",
     )
-
-
-system_name, home_name = subprocess.check_output(
-    [
-        "bash",
-        "-eu",
-        "-c",
-        'source scripts/config.sh; select_system; select_home; printf "%s\\n%s\\n" "$NIXOS_CONFIG" "$HOME_CONFIG"',
-    ],
-    text=True,
-).splitlines()
-assert all(re.fullmatch(r"[a-zA-Z0-9_.@-]+", name) for name in [system_name, home_name])
-system_ref = f'.#nixosConfigurations."{system_name}"'
-host = evaluate(
-    system_ref + ".config",
-    """c: if !c.services.sunshine.enable then null else {
-      sunshine = {
-        inherit (c.services.sunshine) enable autoStart openFirewall capSysAdmin settings applications;
-        cudaDisabled = builtins.elem "-DSUNSHINE_ENABLE_CUDA=OFF" c.services.sunshine.package.cmakeFlags;
-      };
-      firewall = {
-        inherit (c.networking.firewall) enable allInterfaces extraCommands extraInputRules trustedInterfaces;
-        nftables = c.networking.nftables.enable;
-      };
-      wrapper = builtins.hasAttr "sunshine" c.security.wrappers;
-      uinput = c.hardware.uinput.enable;
-      publishing = with c.services.avahi.settings.publish;
-        !disable-publishing || !disable-user-service-publishing;
-      service = c.systemd.user.services.sunshine;
-    }""",
-)
-if os.environ.get("NIXOS_CONFIG") and host is None:
-    raise SystemExit("Explicitly selected system is not a Sunshine host.")
-if host is not None:
+    if host is None:
+        continue
+    host_count += 1
     sunshine = host["sunshine"]
     assert sunshine["enable"] and sunshine["autoStart"]
     assert not sunshine["openFirewall"] and not sunshine["capSysAdmin"]
@@ -84,7 +67,7 @@ if host is not None:
             assert not protected & set(interface[f"allowed{protocol}Ports"])
             for port_range in interface[f"allowed{protocol}PortRanges"]:
                 assert not any(port_range["from"] <= p <= port_range["to"] for p in protected)
-    remote = evaluate(system_ref + "._module.specialArgs.setup.remoteDesktop", "x: x")
+    remote = nixeval.apply(system_ref + "._module.specialArgs.setup.remoteDesktop", "x: x")
     streaming_rules = [
         shlex.split(line)
         for line in firewall["extraCommands"].splitlines()
@@ -94,7 +77,7 @@ if host is not None:
     assert len(clients) == 2
     assert apps[0]["name"] == remote["appName"]
     assert apps[1]["name"] == remote["tv"]["appName"]
-    monitors = evaluate(system_ref + "._module.specialArgs.setup.monitors", "x: x")
+    monitors = nixeval.apply(system_ref + "._module.specialArgs.setup.monitors", "x: x")
     primary = next(monitor for monitor in monitors if monitor["primary"])
     for action, mode in [("do", remote["tv"]["mode"]), ("undo", primary["mode"])]:
         # Sunshine uses Boost.Process, not a shell: POSIX single quotes are not
@@ -103,7 +86,7 @@ if host is not None:
         assert re.fullmatch(r"/nix/store/[a-z0-9]+-sunshine-tv-mode-[^\s/]+", command), (
             "Sunshine prep commands must be bare wrapper paths, not shell-quoted argv"
         )
-        context = evaluate(
+        context = nixeval.apply(
             system_ref + ".config.services.sunshine.applications.apps",
             f'apps: builtins.getContext ((builtins.head ((builtins.elemAt apps 1).prep-cmd))."{action}")',
         )
@@ -146,20 +129,22 @@ if host is not None:
     assert actual == expected
     print(f"{system_name}: restricted encrypted Sunshine LAN policy checks passed.")
 
-client = evaluate(
-    f'.#homeConfigurations."{home_name}".config',
-    """c: if !(builtins.hasAttr "pc-desktop" c.xdg.desktopEntries) then null else {
-      packages = map (p: p.pname or p.name) c.home.packages;
-      launcher = { inherit (c.xdg.desktopEntries.pc-desktop) exec terminal; };
-    }""",
-)
-if os.environ.get("HOME_CONFIG") and client is None:
-    raise SystemExit("Explicitly selected home is not a Moonlight client.")
-if client is not None:
+for home_name in nixeval.output_names("homeConfigurations"):
+    client = nixeval.home(
+        home_name,
+        """c: if !(builtins.hasAttr "pc-desktop" c.xdg.desktopEntries) then null else {
+          packages = map (p: p.pname or p.name) c.home.packages;
+          launcher = { inherit (c.xdg.desktopEntries.pc-desktop) exec terminal; };
+        }""",
+    )
+    if client is None:
+        continue
+    client_count += 1
     assert "moonlight-qt" in client["packages"]
     assert any(name.startswith("pc-desktop") for name in client["packages"])
     assert not client["launcher"]["terminal"]
     assert client["launcher"]["exec"].endswith("/bin/pc-desktop")
     print(f"{home_name}: Moonlight client launcher checks passed.")
-if host is None and client is None:
-    raise SystemExit("Selected local outputs have no configured streaming role.")
+
+# Both roles must exist somewhere, or the role detection itself regressed.
+assert host_count and client_count, f"Roles missing: {host_count} hosts, {client_count} clients"

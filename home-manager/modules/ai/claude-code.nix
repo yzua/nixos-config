@@ -2,6 +2,7 @@
 
 {
   aiPackages,
+  config,
   lib,
   pkgs,
   ...
@@ -32,17 +33,23 @@ let
   );
 in
 {
+  imports = [ ../writable-files.nix ];
+
   home.packages = [ aiPackages.claude-code ];
   home.file = {
     ".claude/CLAUDE.md".source = ./agent-instructions.md;
     ".claude/statusline".source = statusLine;
   };
 
-  # Seed /config preferences before Herdr merges its SessionStart hook.
-  home.activation.seedClaudeSettings = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-    if [[ ! -e "$HOME/.claude/settings.json" && ! -L "$HOME/.claude/settings.json" ]]; then
-      run install -m 600 ${settings} "$HOME/.claude/settings.json"
-    fi
+  # /config edits these preferences, so seed them once and leave them to the user.
+  home.writableFiles.claude-settings = {
+    target = "${config.home.homeDirectory}/.claude/settings.json";
+    source = settings;
+    policy = "seed-once";
+  };
+
+  # Herdr merges its SessionStart hook into the seeded or user-owned settings.
+  home.activation.installClaudeHerdrHook = lib.hm.dag.entryAfter [ "writableFiles" ] ''
     if ! run ${lib.getExe aiPackages.herdr} integration install claude; then
       echo "Warning: Claude session restore in Herdr needs its hook. Retry with 'herdr integration install claude' after resolving the error above." >&2
     fi

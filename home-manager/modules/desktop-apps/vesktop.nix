@@ -1,9 +1,19 @@
 # Manage Vesktop and a curated set of Vencord plugins without rebuilding the cached package.
 
-{ nixcord, ... }:
+{
+  config,
+  lib,
+  nixcord,
+  ...
+}:
 
 {
-  imports = [ nixcord.homeModules.nixcord ];
+  imports = [
+    nixcord.homeModules.nixcord
+    ../desktop/autostart.nix
+  ];
+
+  desktop.autostart.vesktop.argv = [ (lib.getExe config.programs.nixcord.vesktop.package) ];
 
   programs.nixcord = {
     enable = true;
