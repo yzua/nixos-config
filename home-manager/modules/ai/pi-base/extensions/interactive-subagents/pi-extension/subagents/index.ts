@@ -101,6 +101,14 @@ const SubagentParams = Type.Object({
   ),
 });
 
+const SUBAGENT_TOOL_DESCRIPTION =
+  "Spawn a sub-agent in a dedicated terminal multiplexer pane. " +
+  "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
+  "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
+  "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
+  "DO NOT fabricate, assume, or summarize results after calling this tool. " +
+  "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.";
+
 /** Built-in tools pi provides natively — no extension needs to be loaded. */
 const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls"]);
 
@@ -219,7 +227,7 @@ export function registerToolExtension(name: string, extensionPath: string): void
  */
 function getToolExtensionPath(tool: string): string | undefined {
   if (BUILTIN_TOOLS.has(tool)) return undefined;
-  // The four spawning tools are registered by THIS extension.
+  // The spawning tools are registered by THIS extension.
   if ((SPAWNING_TOOLS as readonly string[]).includes(tool)) {
     return fileURLToPath(import.meta.url);
   }
@@ -227,9 +235,6 @@ function getToolExtensionPath(tool: string): string | undefined {
   const map: Record<string, string> = {
     web_search: join(extBase, "web-search", "index.ts"),
     web_fetch: join(extBase, "web-fetch", "index.ts"),
-    video_extract: join(extBase, "video-extract", "index.ts"),
-    youtube_search: join(extBase, "youtube-search", "index.ts"),
-    google_image_search: join(extBase, "google-image-search", "index.ts"),
     safe_bash: join(SUBAGENTS_DIR, "tools", "safe-bash.ts"),
   };
   // Prefer the built-in path, but fall back to a runtime-registered extension
@@ -1141,20 +1146,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "subagent",
     label: "Subagent",
-    description:
-      "Spawn a sub-agent in a dedicated terminal multiplexer pane. " +
-      "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
-      "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
-      "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
-      "DO NOT fabricate, assume, or summarize results after calling this tool. " +
-      "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.",
-    promptSnippet:
-      "Spawn a sub-agent in a dedicated terminal multiplexer pane. " +
-      "This is a fire-and-forget async tool: the call returns immediately with only an acknowledgement. " +
-      "When the sub-agent finishes, the harness AUTOMATICALLY delivers its result as a steer message that wakes you up and starts a new turn — you do not need to do anything to receive it. " +
-      "DO NOT write polling loops, sleep/wait commands, tail/watch scripts, or repeatedly read session/log files to detect completion. DO NOT call subagents_list or any other tool to 'check' status. All of that is wasted work — the harness handles delivery for you. " +
-      "DO NOT fabricate, assume, or summarize results after calling this tool. " +
-      "After spawning, either end your turn immediately, or work on other independent tasks (including spawning more subagents in parallel). The harness will wake you with the result when it is ready.",
+    description: SUBAGENT_TOOL_DESCRIPTION,
+    promptSnippet: SUBAGENT_TOOL_DESCRIPTION,
     parameters: SubagentParams,
 
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -1175,10 +1168,8 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       // Strict whitelist at every depth. The caller's permitted set is:
       //   • a restricted subagent (PI_SUBAGENT_ALLOWED) → only its pinned agents;
       //   • a top-level session → every discoverable agent, including hidden profiles.
-      // Every spawn must name an agent in that set. The lone exception is a
-      // top-level `fork: true` clone, which has no role and inherits the
-      // caller's own already-trusted toolset. Without this guard a missing or
-      // unknown `agent` silently launches an unrestricted, full-toolset child.
+      // Every spawn must name an agent in that set. Without this guard a missing
+      // or unknown `agent` silently launches an unrestricted, full-toolset child.
       const { names: permittedAgents, restricted } = agentCatalog.permittedNames();
       const permittedSet = new Set(permittedAgents);
       const permittedList = permittedAgents.join(", ") || "(none)";
@@ -1720,7 +1711,7 @@ export default function subagentsExtension(pi: ExtensionAPI) {
           .replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
           .replace(
             new RegExp(
-              `^Sub-agent "${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" failed after ${elapsed}(?: \\(provider/agent error — auto-retry exhausted\\))?\\.\\n\\n`,
+              `^Sub-agent "${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}" failed after ${elapsed}\\.\\n\\n`,
             ),
             "",
           );
@@ -1838,4 +1829,3 @@ export default function subagentsExtension(pi: ExtensionAPI) {
     };
   });
 }
-// test
