@@ -59,6 +59,8 @@ let
         "text/x-cmake"
         "text/x-lua"
         "text/x-perl"
+        # shared-mime-info 2.5+ types .nix files instead of falling back to text/plain.
+        "text/x-nix"
         "application/x-ruby"
         "application/x-php"
       ]
