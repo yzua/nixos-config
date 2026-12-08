@@ -10,6 +10,13 @@ import { isMuxAvailable, muxSetupHint, sendCommand } from "./tmux.ts";
 import { ChildLaunch, SPAWNING_TOOLS, type AgentDefaults } from "./child-launch.ts";
 import { AgentCatalog } from "./agent-catalog.ts";
 import { currentProfilePolicy } from "./profile-policy.ts";
+import {
+  childModelFamilyError,
+  listChildModels,
+  resolveChildModel,
+  type ModelRef,
+  type ParentModel,
+} from "./child-model.ts";
 
 import {
   getSessionId,
@@ -112,68 +119,19 @@ const SUBAGENT_TOOL_DESCRIPTION =
 /** Built-in tools pi provides natively — no extension needs to be loaded. */
 const BUILTIN_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "find", "ls"]);
 
-/** Valid thinking-level overrides for the subagent tool. */
-const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
-/** Provider of the current session; the live selection wins over inherited env. */
-function sessionProvider(ctx: unknown): string | null {
-  const provider = (ctx as { model?: { provider?: string } } | undefined)?.model?.provider;
-  if (provider) return provider;
-  const fromEnv = process.env.PI_PROVIDER;
-  return fromEnv?.trim() ? fromEnv.trim() : null;
+/** Provider facts of the calling session for child model policy. */
+function parentModel(ctx: unknown): ParentModel {
+  return {
+    model: (ctx as { model?: ModelRef } | undefined)?.model,
+    envProvider: process.env.PI_PROVIDER,
+  };
 }
 
-/** Only the two anonymous free pools may delegate across provider boundaries. */
-function allowedProviders(ctx: unknown): string[] | null {
-  const provider = sessionProvider(ctx);
-  if (!provider) return null;
-  return provider === "opencode-cli" || provider === "kilo-free"
-    ? ["opencode-cli", "kilo-free"]
-    : [provider];
-}
-
-function providerModels<T extends { provider: string; id: string }>(
-  ctx: unknown,
-  models: readonly T[],
-): T[] {
-  const allowed = allowedProviders(ctx);
-  return allowed ? models.filter((model) => allowed.includes(model.provider)) : [...models];
-}
-
-/** Also guards durable handles: never steer/resume an old out-of-family child. */
-function assertProviderAllowed(ctx: unknown, model: string | null | undefined): void {
-  const allowed = allowedProviders(ctx);
-  if (!allowed) return;
-  if (
-    model &&
-    allowed.some(
-      (provider) => model.startsWith(`${provider}/`) && model.length > provider.length + 1,
-    )
-  )
-    return;
-  throw new Error(
-    `Subagent model ${JSON.stringify(model ?? null)} is outside this session's provider family ` +
-      `(${allowed.join(", ")}), or has no pinned provider. ` +
-      "Spawn a fresh Pi subagent using an allowed provider/model.",
+/** The session's enabledModels scope, when configured. */
+function scopedModels(ctx: unknown): ModelRef[] | undefined {
+  return (ctx as { scopedModels?: { model: ModelRef }[] } | undefined)?.scopedModels?.map(
+    (entry) => entry.model,
   );
-}
-
-/**
- * Intersect with the session's enabledModels scope when configured, so catalog
- * entries the plan cannot use never surface to agents. An empty intersection
- * never removes the whole catalog.
- */
-function scopeToEnabled(
-  ctx: unknown,
-  pool: readonly { provider: string; id: string }[],
-): { provider: string; id: string }[] {
-  const scoped = (
-    ctx as { scopedModels?: { model: { provider: string; id: string } }[] } | undefined
-  )?.scopedModels;
-  if (!scoped?.length) return [...pool];
-  const allowed = new Set(scoped.map((entry) => `${entry.model.provider}/${entry.model.id}`));
-  const filtered = pool.filter((m) => allowed.has(`${m.provider}/${m.id}`));
-  return filtered.length ? filtered : [...pool];
 }
 
 /** Resolve the global agent config directory, respecting PI_CODING_AGENT_DIR. */
@@ -834,91 +792,17 @@ async function launchSubagent(
     params,
     agentDefs,
   );
-  const explicitModel = (value: unknown): string | undefined =>
-    typeof value === "string" && value.trim() ? value : undefined;
-  const inheritedModel = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
-  let model =
-    explicitModel(params.model) ??
-    explicitModel(agentDefs?.model) ??
-    (agentDefs?.cli !== "claude" ? inheritedModel : undefined);
-  // Migrate stale Codex-LB role/tool pins when a parent has moved to the
-  // direct cyber provider. Keep cyber children on the parent's approved model;
-  // never send them through the ordinary provider or the wrong upstream account.
-  if (
-    sessionProvider(ctx) === "codex-cyber-daybreak" &&
-    model?.startsWith("codex-lb/") &&
-    inheritedModel
-  ) {
-    model = inheritedModel;
-  }
-  if (agentDefs?.cli === "claude" && allowedProviders(ctx)) {
-    throw new Error(
-      "Claude roles cannot honor this session's provider family; use a Pi role instead.",
-    );
-  }
-  if (model === undefined) assertProviderAllowed(ctx, model);
-  const thinking = (() => {
-    const level = explicitModel(params.thinking)?.toLowerCase();
-    if (level === undefined) return undefined;
-    if (!THINKING_LEVELS.has(level)) {
-      throw new Error(
-        `Subagent thinking level ${JSON.stringify(params.thinking)} is invalid. ` +
-          `Use one of: ${[...THINKING_LEVELS].join(", ")}, or omit it to keep the default.`,
-      );
-    }
-    return level;
-  })();
-  if (
-    agentDefs?.cli !== "claude" &&
-    model !== undefined &&
-    (allowedProviders(ctx) || resolve(effectiveAgentDir) === resolve(getAgentConfigDir()))
-  ) {
-    // Pin the actual parent selection, not the child's saved global default.
-    // Provider policy applies even when a role selects a different agent dir;
-    // otherwise cwd/profile configuration could bypass the family restriction.
-    const requested = model.trim();
-    const available = await ctx.modelRegistry.getAvailable();
-    const provider = sessionProvider(ctx);
-    const family = providerModels(ctx, available);
-    const pool = requested === inheritedModel ? family : scopeToEnabled(ctx, family);
-    const qualified = pool.filter((m) => `${m.provider}/${m.id}` === requested);
-    const matches = qualified.length ? qualified : pool.filter((m) => m.id === requested);
-    if (matches.length === 0) {
-      const elsewhere = available.filter(
-        (m) =>
-          !allowedProviders(ctx)?.includes(m.provider) &&
-          (`${m.provider}/${m.id}` === requested || m.id === requested),
-      );
-      if (provider && elsewhere.length) {
-        throw new Error(
-          `Subagent model ${JSON.stringify(model)} belongs to provider ${elsewhere[0].provider}, ` +
-            `but this session's provider is ${provider}; allowed providers: ${allowedProviders(ctx)?.join(", ")}. ` +
-            `Pick from: ${pool.map((m) => `${m.provider}/${m.id}`).join(", ")}. ` +
-            "Omit model to inherit the parent's current model when the profile has none.",
-        );
-      }
-      const catalog = pool.map((m) => `${m.provider}/${m.id}`);
-      const shown =
-        catalog.slice(0, 12).join(", ") +
-        (catalog.length > 12 ? `, … (+${catalog.length - 12} more)` : "");
-      const thinkingHint = THINKING_LEVELS.has(requested)
-        ? " It looks like a thinking level; pass it as the thinking option, not model."
-        : "";
-      throw new Error(
-        `Subagent model ${JSON.stringify(model)} is not an available registered model. ` +
-          "Use an exact model ID with configured authentication, preferably provider/model. " +
-          `Available: ${shown}. Omit model to inherit the parent's current model when the profile has none.${thinkingHint}`,
-      );
-    }
-    if (matches.length > 1) {
-      throw new Error(
-        `Ambiguous subagent model ${JSON.stringify(model)}. Use one of: ` +
-          matches.map((m) => `${m.provider}/${m.id}`).join(", "),
-      );
-    }
-    model = `${matches[0].provider}/${matches[0].id}`;
-    assertProviderAllowed(ctx, model);
-  }
+  const childModel = await resolveChildModel({
+    parent: parentModel(ctx),
+    requested: params.model,
+    thinking: params.thinking,
+    profile: agentDefs,
+    sharedAgentDir: resolve(effectiveAgentDir) === resolve(getAgentConfigDir()),
+    available: () => ctx.modelRegistry.getAvailable(),
+    scoped: scopedModels(ctx),
+  });
+  if ("error" in childModel) throw new Error(childModel.error);
+  const { model, thinking } = childModel;
   const effectiveInteractive = resolveEffectiveInteractive(params, agentDefs);
 
   const sessionFile = ctx.sessionManager.getSessionFile();
@@ -1350,13 +1234,15 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       try {
         const available = await ctx?.modelRegistry?.getAvailable();
         if (available?.length) {
-          const provider = sessionProvider(ctx);
-          const pool = scopeToEnabled(ctx, providerModels(ctx, available));
-          if (pool.length) {
-            const ids = pool.map((m) => `${m.provider}/${m.id}`);
+          const { provider, family, models } = listChildModels(
+            parentModel(ctx),
+            available,
+            scopedModels(ctx),
+          );
+          if (models.length) {
             modelsLine =
               `Models usable as subagent model overrides${provider ? ` (session provider ${provider})` : ""}: ` +
-              `${ids.join(", ")}. Allowed providers: ${allowedProviders(ctx)?.join(", ") ?? "unknown"}; ` +
+              `${models.join(", ")}. Allowed providers: ${family?.join(", ") ?? "unknown"}; ` +
               "omit model to inherit the parent's current model when the profile has none.";
           }
         }
@@ -1491,16 +1377,19 @@ export default function subagentsExtension(pi: ExtensionAPI) {
       const entry = resolveNameInRegistry(parentArtifactDir, requestedName);
       // Retry recall here as well: startup may have encountered a busy launch
       // lock. Never fall through to dispatch when ownership cannot be proven.
+      // Never steer/resume an old child outside this session's provider family.
+      const familyRefusal = (sessionFile: string) => {
+        const error = childModelFamilyError(
+          parentModel(ctx),
+          readSubagentLoadout(sessionFile)?.model,
+        );
+        if (!error) return null;
+        const message = `Error: ${error}`;
+        return { content: [{ type: "text" as const, text: message }], details: { error: message } };
+      };
       if (entry) {
-        try {
-          assertProviderAllowed(ctx, readSubagentLoadout(entry.sessionFile)?.model);
-        } catch (error) {
-          const message = String(error);
-          return {
-            content: [{ type: "text" as const, text: message }],
-            details: { error: message },
-          };
-        }
+        const refusal = familyRefusal(entry.sessionFile);
+        if (refusal) return refusal;
         try {
           await managedRuns.recall(parentArtifactDir, requestedName, entry.sessionFile);
         } catch (error) {
@@ -1518,16 +1407,9 @@ export default function subagentsExtension(pi: ExtensionAPI) {
         (r) => r.name === requestedName,
       );
       if (runningMatch) {
-        try {
-          // The registry can disappear while a live handle remains in memory.
-          assertProviderAllowed(ctx, readSubagentLoadout(runningMatch.sessionFile)?.model);
-        } catch (error) {
-          const message = String(error);
-          return {
-            content: [{ type: "text" as const, text: message }],
-            details: { error: message },
-          };
-        }
+        // The registry can disappear while a live handle remains in memory.
+        const refusal = familyRefusal(runningMatch.sessionFile);
+        if (refusal) return refusal;
         return handleSubagentSteer({ name: requestedName, message: params.message });
       }
 

@@ -549,8 +549,17 @@ class PiRegressions(unittest.TestCase):
     def test_parent_provider_families_apply_to_inheritance_overrides_steering_and_resume(self):
         results = self.probes("provider-families")
         self.assertEqual(results["panesBeforeValid"], "0")
-        # freepi joins the matrix as its own single-provider family.
-        self.assertEqual(len(results["rejected"]), 26)
+        # The full family matrix is unit-tested in test/child-model.test.ts.
+        self.assertEqual(
+            set(results["rejected"]),
+            {
+                "codex-lb-to-zai",
+                "kilo-free-to-codex-lb",
+                "profile-bypass",
+                "claude-bypass",
+                "role-bypass",
+            },
+        )
         for label, error in results["rejected"].items():
             self.assertNotEqual(error, "UNEXPECTED_LAUNCH", label)
             self.assertIn("provider", error.lower(), (label, error))
@@ -565,14 +574,6 @@ class PiRegressions(unittest.TestCase):
                 self.assertIn("opencode-cli/index.ts", inherited["command"])
             if parent["provider"] == "freepi":
                 self.assertIn("freepi-provider.ts", inherited["command"])
-        self.assertEqual(
-            results["picked"],
-            [
-                "codex-lb/gpt-other",
-                "kilo-free/kilo-auto/free",
-                "opencode-cli/opencode/free-fixture",
-            ],
-        )
         self.assertIn("kilo-free/kilo-auto/free", results["listed"])
         self.assertIn("opencode-cli/opencode/free-fixture", results["listed"])
         self.assertNotIn("codex-lb/gpt-fixture", results["listed"])
@@ -617,34 +618,36 @@ class PiRegressions(unittest.TestCase):
             )
         )
         results = self.probes("model-guard")
+        # Selection policy is unit-tested in test/child-model.test.ts; this
+        # smoke case covers the installed registry, PI_PROVIDER and scope wiring.
         self.assertEqual(
             set(results["refused"]),
-            {"override", "profile", "unavailable", "cross-provider", "scoped", "thinking-as-model"},
+            {"override", "unavailable", "cross-provider", "scoped"},
         )
         self.assertIn("not an available registered model", results["refused"]["scoped"])
-        self.assertIn("configured-provider/offline-shared", results["refused"]["scoped"])
-        self.assertIn("pass it as the thinking option", results["refused"]["thinking-as-model"])
+        self.assertIn(
+            "Available: configured-provider/offline-shared.", results["refused"]["scoped"]
+        )
         self.assertIn("belongs to provider zai-like", results["refused"]["cross-provider"])
         self.assertIn("configured-provider", results["refused"]["cross-provider"])
-        for label in ["override", "profile"]:
-            self.assertIn("offline-missing", results["refused"][label])
-            self.assertIn("available", results["refused"][label])
-        self.assertIn("unconfigured/offline-shared", results["refused"]["unavailable"])
+        self.assertIn("offline-missing", results["refused"]["override"])
+        self.assertIn("available", results["refused"]["override"])
+        self.assertIn(
+            'unconfigured/offline-shared" is not an available', results["refused"]["unavailable"]
+        )
+        # The installed registry omits the provider without auth.
+        available = results["refused"]["unavailable"].split("Available: ", 1)[1]
+        self.assertNotIn("unconfigured/", available)
+        self.assertIn("configured-provider/offline-shared", available)
         self.assertEqual(results["panesBeforeValid"], "0", results)
         self.assertFalse(results["registryBeforeValid"], results)
         self.assertEqual(results["reservations"], [], results)
-        for launch in results["valid"][:3]:
-            self.assertIn("--model 'configured-provider/offline-shared'", launch["command"])
-            self.assertEqual(launch["loadout"]["model"], "configured-provider/offline-shared")
-        self.assertEqual(results["valid"][0]["name"], "guard", results)
-        inherited, emptyOverride, scopedCase, role, claude, thinkingCase = results["valid"][3:]
-        self.assertEqual(scopedCase["label"], "scoped")
-        self.assertIn("--model 'configured-provider/offline-shared'", scopedCase["command"])
+        qualified, inherited, role, claude, thinkingCase = results["valid"]
+        self.assertIn("--model 'configured-provider/offline-shared'", qualified["command"])
+        self.assertEqual(qualified["loadout"]["model"], "configured-provider/offline-shared")
+        self.assertEqual(qualified["name"], "guard", results)
         self.assertNotIn("--model", inherited["command"])
         self.assertIsNone(inherited["loadout"]["model"])
-        self.assertEqual(emptyOverride["label"], "empty-override")
-        self.assertNotIn("--model", emptyOverride["command"])
-        self.assertIsNone(emptyOverride["loadout"]["model"])
         self.assertEqual(thinkingCase["label"], "thinking")
         self.assertIn("--thinking 'high'", thinkingCase["command"])
         self.assertEqual(thinkingCase["loadout"]["thinking"], "high")

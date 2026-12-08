@@ -124,19 +124,13 @@ export default function (pi: ExtensionAPI) {
               }
               if (panes() !== before) throw new Error(`${label} created a pane`);
             }
+            // The full family matrix is covered by test/child-model.test.ts;
+            // these prove the spawn tool refuses before creating a pane.
             setProfile();
-            for (const active of models.filter((m) => m.id !== "gpt-other")) {
-              parent.model = active;
-              for (const target of models.filter((m) => m.provider !== active.provider)) {
-                const free = ["opencode-cli", "kilo-free"];
-                if (free.includes(active.provider) && free.includes(target.provider)) continue;
-                await refuse(
-                  `${active.provider}-to-${target.provider}-${target.id.replaceAll("/", "-")}`,
-                  `${target.provider}/${target.id}`,
-                );
-              }
-            }
+            parent.model = models[0];
+            await refuse("codex-lb-to-zai", "zai/glm-fixture");
             parent.model = models[4];
+            await refuse("kilo-free-to-codex-lb", "codex-lb/gpt-fixture");
             setProfile("model: codex-lb/gpt-fixture\n");
             await refuse("profile-bypass");
             setProfile("cli: claude\nmodel: sonnet\n");
@@ -145,8 +139,6 @@ export default function (pi: ExtensionAPI) {
             const role = join(root, "role");
             mkdirSync(join(role, ".pi/agent"), { recursive: true });
             await refuse("role-bypass", "codex-lb/gpt-fixture", role);
-            parent.model = { provider: "empty-provider", id: "missing" };
-            await refuse("empty-family", "codex-lb/gpt-fixture");
             results.rejected = rejected;
             results.panesBeforeValid = panes();
             const valid = [];
@@ -167,25 +159,6 @@ export default function (pi: ExtensionAPI) {
               });
             }
             results.inherited = valid;
-            const picked = [];
-            for (const [active, target] of [
-              [models[0], models[1]],
-              [models[3], models[4]],
-              [models[4], models[3]],
-            ]) {
-              parent.model = active!;
-              const response = await invoke("subagent", {
-                agent: "fixture",
-                name: "allowed-choice",
-                task: "pick",
-                model: `${target!.provider}/${target!.id}`,
-              });
-              picked.push(
-                JSON.parse(readFileSync(`${response.details.sessionFile}.loadout.json`, "utf8"))
-                  .model,
-              );
-            }
-            results.picked = picked;
             parent.model = models[4];
             const listed = await invoke("subagents_list", {});
             results.listed = listed.content.map((c: any) => c.text).join("\n");
@@ -265,13 +238,13 @@ export default function (pi: ExtensionAPI) {
                 `---\nname: fixture\ntools: read\nauto-exit: true\n${model ? `model: ${model}\n` : ""}${cli ? `cli: ${cli}\n` : ""}---\nOffline role.\n`,
               );
             const refused: Record<string, unknown> = {};
-            for (const [label, override, profileModel] of [
-              ["override", "offline-missing", undefined],
-              ["profile", undefined, "offline-missing"],
-              ["unavailable", "unconfigured/offline-shared", undefined],
-              ["thinking-as-model", "high", undefined],
+            // Message details are covered by test/child-model.test.ts; these use
+            // the installed registry, which omits providers without auth.
+            for (const [label, override] of [
+              ["override", "offline-missing"],
+              ["unavailable", "unconfigured/offline-shared"],
             ]) {
-              setProfile(profileModel);
+              setProfile();
               try {
                 await run("subagent", {
                   agent: "fixture",
@@ -344,18 +317,13 @@ export default function (pi: ExtensionAPI) {
             const valid: Record<string, unknown>[] = [];
             for (const [label, override, profileModel, cli] of [
               ["qualified", "configured-provider/offline-shared", "offline-missing", undefined],
-              ["unqualified", "offline-shared", undefined, undefined],
-              ["profile", undefined, "offline-shared", undefined],
               ["inherit", undefined, undefined, undefined],
-              ["empty-override", "", undefined, undefined],
-              ["scoped", "offline-shared", undefined, undefined],
               ["role", "role-provider/offline-role", undefined, undefined],
               ["claude", "sonnet", "opus", "claude"],
               ["thinking", undefined, undefined, undefined],
             ]) {
               setProfile(profileModel, cli);
-              const invoke = label === "scoped" ? scopedRun : run;
-              const response = await invoke("subagent", {
+              const response = await run("subagent", {
                 agent: "fixture",
                 name: "guard",
                 task: "offline task",

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { shellEscape } from "./tmux.ts";
 import { writeSubagentLoadout, type SubagentLoadout } from "./session.ts";
 import type { LaunchPlan, RunningSubagent } from "./managed-run.ts";
+import { providerShim, TRANSPORT_SHIM } from "./child-model.ts";
 import {
   currentProfilePolicy,
   COMMON_CHILD_TOOLS,
@@ -154,29 +155,12 @@ export class ChildLaunch {
       for (const skill of policy.skills) parts.push("--skill", shellEscape(skill));
       for (const extension of policy.extensions) parts.push("-e", shellEscape(extension));
     }
-    if (
-      (loadout.toolAllowlist || policy) &&
-      (loadout.model?.startsWith("opencode-cli/") || loadout.model?.startsWith("kilo-free/"))
-    ) {
-      // Provider registration is not a tool grant. Restricted coding children
-      // disable discovery; older explicit-load snapshots may also lack it.
-      const provider = join(
-        this.subagentsDir,
-        loadout.model.startsWith("opencode-cli/")
-          ? "../../../opencode-cli/index.ts"
-          : "../../../our-free-model.ts",
-      );
-      if (!existsSync(provider))
-        throw new Error("The free-model provider extension is missing; refusing a fallback model.");
-      if (!policy?.extensions.includes(provider)) parts.push("-e", shellEscape(provider));
-    }
-    if ((loadout.toolAllowlist || policy) && loadout.model?.startsWith("freepi/")) {
-      // freepi models are registered by the third-party freepi plugin
-      // extension, which restricted children do not load; shim the provider
-      // onto the plugin's loopback server from this bundle.
-      const provider = join(this.subagentsDir, "../../../freepi-provider.ts");
-      if (!existsSync(provider))
-        throw new Error("The freepi provider extension is missing; refusing a fallback model.");
+    // Restricted coding children disable discovery; older explicit-load
+    // snapshots may also lack the provider extension for their model.
+    const shim = loadout.toolAllowlist || policy ? providerShim(loadout.model) : null;
+    if (shim) {
+      const provider = join(this.subagentsDir, shim.file);
+      if (!existsSync(provider)) throw new Error(shim.missing);
       if (!policy?.extensions.includes(provider)) parts.push("-e", shellEscape(provider));
     }
     if (loadout.identity && (!policy || loadout.systemPromptMode === "replace")) {
@@ -200,7 +184,7 @@ export class ChildLaunch {
         // extension cannot be recovered through toolExtensionPath. Load the
         // transport shim from this same bundle without granting another tool.
         // Explicit-load profiles already replay their pinned extension policy.
-        const transport = join(this.subagentsDir, "../../../codex-lb-session.ts");
+        const transport = join(this.subagentsDir, TRANSPORT_SHIM);
         if (existsSync(transport)) extensions.add(transport);
       }
       for (const tool of loadout.toolAllowlist.split(",")) {

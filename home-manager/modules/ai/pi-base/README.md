@@ -393,6 +393,10 @@ filenames. Hidden profiles still shadow lower-precedence profiles and remain
 permitted/loadable, but are omitted from the visible tool listing. Paths and files
 are resolved at call time; only child permissions are pinned.
 
+`child-model.ts` owns child model policy as plain values: provider families,
+enabled-model scoping, stale Codex-LB pin migration, thinking validation, the
+steering/resume family guard and provider shim selection.
+
 `RunStatusMonitor` in `status.ts` owns activity interpretation, timestamp/sequence
 fencing, successful-send overrides, and capped stall/recovery notifications. Its
 explicit-time operations leave timers, widget rendering, and Pi message delivery
