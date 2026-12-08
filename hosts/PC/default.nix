@@ -30,7 +30,11 @@
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
+  # Bound /boot growth; older generations remain until GC and stay switchable.
+  boot.loader.systemd-boot.configurationLimit = 10;
   services.fwupd.enable = true;
+  # Compressed RAM swap, used before the slower NVMe swap partition.
+  zramSwap.enable = true;
 
   networking.hostName = setup.hostName;
   networking.networkmanager.enable = true;

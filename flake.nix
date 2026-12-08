@@ -5,8 +5,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-    # Steam popup menus need the xwayland-satellite 0.8.3 fix.
-    nixpkgs-xwayland-satellite.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -31,8 +29,8 @@
 
   outputs =
     {
+      self,
       nixpkgs,
-      nixpkgs-xwayland-satellite,
       home-manager,
       stylix,
       sops-nix,
@@ -264,6 +262,8 @@
         };
       };
       inherit (setup) system;
+      # Ties each system generation to the commit that built it.
+      configRevision = self.rev or self.dirtyRev or "unknown";
       pkgs = import nixpkgs {
         inherit system;
         # Home Manager uses this package set; approve only the requested apps.
@@ -349,7 +349,7 @@
         inherit system;
         specialArgs = {
           inherit setup;
-          xwaylandSatellite = nixpkgs-xwayland-satellite.legacyPackages.${system}.xwayland-satellite;
+          inherit configRevision;
         };
         modules = [
           ./hosts/PC/default.nix
@@ -361,7 +361,7 @@
         inherit system;
         specialArgs = {
           setup = laptopSetup;
-          xwaylandSatellite = nixpkgs-xwayland-satellite.legacyPackages.${system}.xwayland-satellite;
+          inherit configRevision;
         };
         modules = [
           ./hosts/macbook/default.nix
