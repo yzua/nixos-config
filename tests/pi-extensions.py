@@ -307,7 +307,10 @@ class Extensions(unittest.TestCase):
                 self.assertLess(len(first), 51000)
                 tail = self.call(
                     "web_fetch",
-                    {"url": self.base + f"/bounds/text/{transport}/{boundary}", "offset": chars - 100},
+                    {
+                        "url": self.base + f"/bounds/text/{transport}/{boundary}",
+                        "offset": chars - 100,
+                    },
                     self.web / "index.ts",
                 )
                 text = tail["result"]["content"][0]["text"]

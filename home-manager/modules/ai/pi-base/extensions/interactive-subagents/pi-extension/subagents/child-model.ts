@@ -18,9 +18,6 @@ export const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high
 
 /** Only the two anonymous free pools may delegate across provider boundaries. */
 const FREE_FAMILY = ["opencode-cli", "kilo-free"];
-/** Direct cyber parents replace stale Codex-LB pins with their own model. */
-const CYBER_PROVIDER = "codex-cyber-daybreak";
-const CODEX_LB_PREFIX = "codex-lb/";
 
 const qualified = (model: ModelRef) => `${model.provider}/${model.id}`;
 
@@ -120,18 +117,8 @@ export async function resolveChildModel(request: ChildModelRequest): Promise<Chi
   const claude = profile?.cli === "claude";
   const family = providerFamily(parent);
   const inherited = parent.model ? qualified(parent.model) : undefined;
-  let model =
+  const model =
     explicit(request.requested) ?? explicit(profile?.model) ?? (claude ? undefined : inherited);
-  // Migrate stale Codex-LB role/tool pins when a parent has moved to the
-  // direct cyber provider. Keep cyber children on the parent's approved model;
-  // never send them through the ordinary provider or the wrong upstream account.
-  if (
-    sessionProvider(parent) === CYBER_PROVIDER &&
-    model?.startsWith(CODEX_LB_PREFIX) &&
-    inherited
-  ) {
-    model = inherited;
-  }
   if (claude && family) {
     return {
       error: "Claude roles cannot honor this session's provider family; use a Pi role instead.",

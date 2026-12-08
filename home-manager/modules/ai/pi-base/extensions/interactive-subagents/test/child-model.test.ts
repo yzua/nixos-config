@@ -251,24 +251,6 @@ test("thinking overrides are validated and normalized independently of model", a
   );
 });
 
-test("a direct cyber parent replaces stale Codex-LB pins with its own model", async () => {
-  const cyber = { provider: "codex-cyber-daybreak", id: "gpt-6-sol" };
-  const available = [...families, cyber];
-  for (const request of [{ profile: { model: name(codex) } }, { requested: name(codexOther) }]) {
-    assert.equal(
-      (await resolve({ parent: { model: cyber }, ...request }, available)).model,
-      name(cyber),
-    );
-  }
-  // Without a live parent model there is nothing approved to migrate to.
-  assert.match(
-    errorOf(
-      await resolve({ parent: { envProvider: cyber.provider }, requested: name(codex) }, available),
-    ),
-    /belongs to provider codex-lb/,
-  );
-});
-
 test("restricted children load the provider shim their model needs", () => {
   assert.equal(providerShim(name(opencode))?.file, "../../../opencode-cli/index.ts");
   assert.equal(providerShim(name(kilo))?.file, "../../../our-free-model.ts");

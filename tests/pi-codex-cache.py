@@ -209,7 +209,7 @@ class ResponsesTests(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.server.server_port}/v1"
         self.server.base = self.base
         providers = {}
-        for name in ("codex-lb", "codex-daybreak", "unrelated"):
+        for name in ("codex-lb", "unrelated"):
             providers[name] = {
                 "baseUrl": self.base,
                 "api": "openai-responses",
@@ -226,27 +226,6 @@ class ResponsesTests(unittest.TestCase):
                     }
                 ],
             }
-        claims = {"https://api.openai.com/auth": {"chatgpt_account_id": "fixture-direct-account"}}
-        encoded = base64.b64encode(json.dumps(claims).encode()).decode()
-        self.direct_token = f"fixture.{encoded}.signature"
-        providers["codex-cyber-daybreak"] = {
-            "baseUrl": self.base,
-            "api": "openai-codex-responses",
-            "models": providers["codex-lb"]["models"],
-        }
-        (self.agent / "auth.json").write_text(
-            json.dumps(
-                {
-                    "codex-cyber-daybreak": {
-                        "type": "oauth",
-                        "access": self.direct_token,
-                        "refresh": "fixture-refresh",
-                        "expires": 4102444800000,
-                        "accountId": "fixture-direct-account",
-                    }
-                }
-            )
-        )
         (self.agent / "models.json").write_text(json.dumps({"providers": providers}))
         self.env = dict(
             isolated_environment(),
@@ -326,10 +305,6 @@ class CodexCache(ResponsesTests):
             self.assertEqual(len(self.server.requests), 1, result.stderr)
             _, headers, body = self.server.requests[0]
             self.assertEqual(headers.get("session-id"), body["prompt_cache_key"])
-            if self.provider == "codex-daybreak":
-                self.assertEqual(headers.get("upgrade"), "websocket")
-                self.assertEqual(headers.get("x-codex-lb-required-capability"), "trusted_cyber")
-                self.assertEqual(body.get("access_programs"), {"cyber": "daybreak_blue"})
             self.assertEqual(
                 {tool["name"] for tool in body["tools"]},
                 {"read", "ask_question"},
@@ -383,231 +358,6 @@ class CodexCache(ResponsesTests):
                 _, headers, body = self.run_fixture(**case)[0]
                 self.assertNotIn("session-id", headers)
                 self.assertNotIn("prompt_cache_key", body)
-
-
-class DaybreakCache(CodexCache):
-    provider = "codex-daybreak"
-
-    def test_requires_websocket_program_and_capability(self):
-        _, headers, body = self.run_fixture()[0]
-        self.assertEqual(headers.get("upgrade"), "websocket")
-        self.assertEqual(headers.get("x-codex-lb-required-capability"), "trusted_cyber")
-        self.assertEqual(body.get("type"), "response.create")
-        self.assertEqual(body.get("access_programs"), {"cyber": "daybreak_blue"})
-
-    def test_hooks_cannot_weaken_required_access(self):
-        _, headers, body = self.run_fixture(
-            headers={"x-codex-lb-required-capability": None},
-            payload={"access_programs": {"cyber": "ordinary"}, "type": "other", "store": True},
-        )[0]
-        self.assertEqual(headers["x-codex-lb-required-capability"], "trusted_cyber")
-        self.assertEqual(body["access_programs"]["cyber"], "daybreak_blue")
-        self.assertEqual(body["type"], "response.create")
-        self.assertFalse(body["store"])
-
-    def test_handshake_denial_never_falls_back_to_http_or_retries(self):
-        self.server.mode = "reject"
-        requests = self.run_fixture(expectedError="WebSocket handshake failed")
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(requests[0][1]["upgrade"], "websocket")
-
-    def test_redirect_does_not_reach_another_listener(self):
-        destination = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ResponsesFixture)
-        destination.requests = []
-        destination.started = threading.Event()
-        destination.mode = "reject"
-        destination.base = f"http://127.0.0.1:{destination.server_port}"
-        self.addCleanup(destination.server_close)
-        threading.Thread(target=destination.serve_forever, daemon=True).start()
-        self.addCleanup(destination.shutdown)
-        self.server.mode = "redirect"
-        self.server.redirect = destination.base + "/redirect-target"
-        requests = self.run_fixture(expectedError="WebSocket handshake failed")
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(destination.requests, [], "Redirect must never forward credentials")
-
-    def test_interrupted_submission_is_not_replayed(self):
-        self.server.mode = "close"
-        requests = self.run_fixture(expectedError="delivery unknown, not replayed")
-        self.assertEqual(len(requests), 1)
-
-    def test_invalid_stream_is_not_replayed(self):
-        self.server.mode = "malformed"
-        requests = self.run_fixture(expectedError="invalid WebSocket event")
-        self.assertEqual(len(requests), 1)
-
-    def test_upstream_policy_refusal_is_preserved(self):
-        self.server.mode = "policy"
-        requests = self.run_fixture(expectedError="Synthetic policy refusal")
-        self.assertEqual(len(requests), 1)
-
-    def test_abort_and_idle_deadline_close_the_socket(self):
-        for case in (
-            {"abortMs": 100, "expectedAbort": True},
-            {"timeoutMs": 100, "expectedError": "idle deadline exceeded"},
-        ):
-            with self.subTest(case=case):
-                self.server.mode = "stall"
-                self.server.requests.clear()
-                self.server.closed.clear()
-                requests = self.run_fixture(expectCloseFrame=True, **case)
-                self.assertEqual(len(requests), 1)
-                self.assertTrue(self.server.closed_frame, "Abandoned socket")
-
-    def test_handshake_abort_and_deadline_close_the_socket(self):
-        for case in (
-            {"abortOnHandshake": True, "expectedAbort": True},
-            {"connectTimeoutMs": 100, "expectedError": "handshake deadline exceeded"},
-        ):
-            with self.subTest(case=case):
-                self.server.mode = "handshake-stall"
-                self.server.requests.clear()
-                self.server.closed.clear()
-                self.server.started.clear()
-                self.run_fixture(expectClose=True, **case)
-                self.assertTrue(self.server.closed.is_set(), "Handshake socket abandoned")
-
-    def test_proxy_configuration_and_invalid_payload_fail_before_sending(self):
-        for case in (
-            {
-                "env": {"HTTPS_PROXY": "http://127.0.0.1:1"},
-                "expectedError": "configured proxies are not supported",
-            },
-            {"payload": [], "replacePayload": True, "expectedError": "invalid Responses payload"},
-        ):
-            with self.subTest(case=case):
-                self.server.requests.clear()
-                self.assertEqual(self.run_fixture(**case), [])
-
-    def test_agent_retry_policy_does_not_replay_transport_failures(self):
-        (self.agent / "settings.json").write_text(
-            json.dumps(
-                {
-                    "retry": {"enabled": True, "maxRetries": 2, "baseDelayMs": 1},
-                    "compaction": {"enabled": False},
-                }
-            )
-        )
-        for mode in ("reject", "close"):
-            with self.subTest(mode=mode):
-                self.server.mode = mode
-                self.server.requests.clear()
-                result = subprocess.run(
-                    [
-                        self.pi,
-                        "--offline",
-                        "--no-extensions",
-                        "-e",
-                        str(EXTENSION),
-                        "--no-context-files",
-                        "--no-skills",
-                        "--no-prompt-templates",
-                        "--no-session",
-                        "--no-tools",
-                        "--model",
-                        "codex-daybreak/fixture",
-                        "--mode",
-                        "json",
-                        "--print",
-                        "Synthetic retry fixture",
-                    ],
-                    cwd=self.root,
-                    env=self.env,
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                )
-                events = [
-                    json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")
-                ]
-                errors = [
-                    event["message"]
-                    for event in events
-                    if event.get("type") == "message_end"
-                    and event.get("message", {}).get("stopReason") == "error"
-                ]
-                self.assertEqual(len(errors), 1, result.stdout + result.stderr)
-                self.assertIn("Codex Daybreak:", errors[0]["errorMessage"])
-                self.assertEqual(
-                    len(self.server.requests), 1, "Agent silently replayed the request"
-                )
-                self.assertEqual(self.server.requests[0][1]["upgrade"], "websocket")
-
-    def test_failed_response_or_event_hooks_close_the_socket(self):
-        for case in (
-            {"responseHookError": True, "expectedError": "Fixture response hook failed"},
-            {"eventHookError": True, "expectedError": "Fixture event hook failed"},
-        ):
-            with self.subTest(case=case):
-                self.server.mode = "hook-stall"
-                self.server.requests.clear()
-                self.server.closed.clear()
-                self.run_fixture(timeoutMs=2000, expectCloseFrame=True, **case)
-                self.assertTrue(self.server.closed_frame, "Hook failure abandoned socket")
-
-
-class DirectCodexCache(ResponsesTests):
-    provider = "codex-cyber-daybreak"
-
-    def run_fixture(self, **case):
-        # Native Codex owns cached sockets by session ID. Use the real root ID
-        # so Pi's session cleanup also closes nested fixture connections.
-        case.setdefault("sessionIds", ["@current"])
-        return super().run_fixture(**case)
-
-    def test_native_oauth_uses_direct_model_endpoint_without_lb_auth(self):
-        path, headers, body = self.run_fixture()[0]
-        self.assertEqual(path, "/v1/codex/responses")
-        self.assertEqual(headers.get("upgrade"), "websocket")
-        self.assertEqual(headers["authorization"], f"Bearer {self.direct_token}")
-        self.assertEqual(headers["chatgpt-account-id"], "fixture-direct-account")
-        self.assertNotIn("x-codex-lb-required-capability", headers)
-        self.assertEqual(body["access_programs"], {"cyber": "daybreak_blue"})
-        self.assertFalse(body["store"])
-
-    def test_payload_hook_cannot_remove_the_daybreak_selection(self):
-        _, _, body = self.run_fixture(
-            payload={"access_programs": {"cyber": "standard"}, "store": True}
-        )[0]
-        self.assertEqual(body["access_programs"], {"cyber": "daybreak_blue"})
-        self.assertFalse(body["store"])
-
-    def test_reasoning_tool_roundtrip_and_raw_stream_keep_full_daybreak_context(self):
-        self.server.mode = "tools"
-        requests = self.run_fixture(probe=ROOT / "tests/pi-codex-cache/direct.ts")
-        self.assertEqual(len(requests), 2)
-        for _, headers, body in requests:
-            self.assertEqual(headers["authorization"], f"Bearer {self.direct_token}")
-            self.assertEqual(body["access_programs"], {"cyber": "daybreak_blue"})
-            self.assertNotIn("previous_response_id", body)
-        second = requests[1][2]
-        calls = [item for item in second["input"] if item.get("type") == "function_call"]
-        results = [item for item in second["input"] if item.get("type") == "function_call_output"]
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(len(results), 1)
-        self.assertEqual(calls[0]["call_id"], results[0]["call_id"])
-        self.assertTrue(
-            any(
-                item.get("encrypted_content") == "fixture-encrypted-reasoning"
-                for item in second["input"]
-                if item.get("type") == "reasoning"
-            )
-        )
-
-    def test_hook_injected_continuation_fails_before_sending(self):
-        self.assertEqual(
-            self.run_fixture(
-                payload={"previous_response_id": "resp_foreign"},
-                expectedError="previous_response_id is unsupported",
-            ),
-            [],
-        )
-
-    def test_direct_policy_refusal_is_not_hidden_or_rerouted(self):
-        self.server.mode = "policy"
-        requests = self.run_fixture(expectedError="Synthetic policy refusal")
-        self.assertEqual(len(requests), 1)
-        self.assertEqual(requests[0][1]["authorization"], f"Bearer {self.direct_token}")
 
 
 if __name__ == "__main__":
