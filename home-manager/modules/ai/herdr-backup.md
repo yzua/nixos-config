@@ -1,8 +1,10 @@
 # Herdr layout recovery backups
 
 `herdr-backup.nix` provides an independent Home Manager activation backup and a
-five-minute user timer. It never restores a layout, restarts a server, or stops
-panes. Copies preserve layout and agent references, not running processes.
+five-minute user timer (`herdr-layout-backup.timer`). It never restores a layout,
+restarts a server, or stops panes. Copies preserve layout and agent references,
+not running processes. Only the desktop home profile imports it, through
+`home-manager/modules/ai/default.nix`; the laptop installs Herdr without backups.
 
 ## Storage and compatibility
 
@@ -20,7 +22,9 @@ recognized metadata types, valid UTF-8 strings and BSP pane references against
 [Herdr v0.9.3's snapshot schema](https://github.com/herdrdev/herdr/blob/v0.9.3/src/persist/snapshot.rs),
 and preserves original JSON bytes. Legacy v0–v2, future versions, empty layouts,
 and corrupt input are skipped rather than replacing the last valid recovery.
-Unknown additive fields remain compatible when their JSON is valid.
+Unknown additive fields remain compatible when their JSON is valid. The locked
+Herdr is newer (0.9.5 from `llm-agents`); when updating Herdr, compare its
+`src/persist/snapshot.rs` with v0.9.3 before trusting the validator.
 
 Reads use non-following, nonblocking descriptors, a 16 MiB limit, and stable inode
 metadata. Existing recovery folders are audited even after live-layout loss or

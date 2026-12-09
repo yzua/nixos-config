@@ -71,21 +71,27 @@ Firefox, Ghostty, VS Code, Telegram, Vesktop, Mullvad, NetBird, and Noctalia sta
 with Niri. Full app startup trades more RAM for convenience; the emulator still
 does not start automatically. A hot config reload does not rerun startup commands.
 
-On the MacBook, **Mod** is the Command/Super key. Shared desktop navigation,
-workspace, volume, display-brightness, and media shortcuts remain available.
-Laptop additions avoid keys absent from the built-in keyboard:
+On the MacBook, **Mod** is the Command/Super key. All shared Niri shortcuts in
+`home-manager/modules/desktop/niri.nix` remain available, including:
 
 | Shortcut | Action |
 | --- | --- |
 | Mod + Return | Terminal |
 | Mod + Space | App launcher |
+| Mod + D | Toggle dictation |
+| Mod + X | Voice action |
+| Mod + Shift + X | Reset voice action context |
+| Mod + Shift + Escape | Cancel voice action |
+
+`setup.keyboard.macbook` adds bindings for keys absent from the built-in keyboard
+(no Print Screen or Home key):
+
+| Shortcut | Action |
+| --- | --- |
 | Mod + Shift + S | Region screenshot |
 | Mod + Ctrl + Shift + S | Whole-screen screenshot |
 | Mod + Shift + Backspace | Lock |
 | Keyboard-backlight keys | Raise/lower/toggle keyboard illumination |
-| Mod + D | Toggle dictation |
-| Mod + X | Voice action |
-| Mod + Shift + Escape | Cancel voice action |
 
 Mac function/media-key mode affects whether the physical key needs Fn. Test
 actual key events before adding `hid_apple` function-mode overrides.
@@ -103,17 +109,18 @@ were not changed. Monitor-off, locking, and suspend/resume streaming remain
 separate tests.
 
 Streaming is restricted to the configured laptop and TV LAN addresses and requires
-mandatory encryption and authenticated pairing. The laptop's **Desktop** entry
-still leaves host display modes unchanged; the separate TV Gaming entry (local `docs/game-streaming.md`)
-temporarily selects a 16:9 mode. UPnP and Sunshine service
-publishing are disabled; the administration interface permits only local access.
-Open `https://localhost:47990` on the host to revoke a paired client. The generated
-admin login is private at `~/.local/state/sunshine/private/admin.json` on the host;
-it and the pairing keys remain outside Git and the Nix store. Reserve the LAN
-addresses in the router, or update `setup.remoteDesktop` if DHCP changes them.
+mandatory encryption and authenticated pairing (`modules/nixos/desktop/sunshine.nix`).
+The separate **TV Gaming (1440p)** entry (local, Git-ignored `docs/game-streaming.md`)
+temporarily selects a 16:9 host mode. UPnP and Sunshine service publishing are
+disabled; the administration interface permits only local access.
+Open `https://localhost:47990` on the host to revoke a paired client. The admin
+login, created manually during setup rather than by Nix, is private at
+`~/.local/state/sunshine/private/admin.json` on the host; it and the pairing keys
+remain outside Git and the Nix store. Reserve the LAN addresses in the router, or
+update `setup.remoteDesktop` in `flake.nix` if DHCP changes them.
 The host's Sunshine service starts with its graphical session; log in there,
 then open **PC Desktop** on the laptop. Use **Ctrl + Alt + Shift + Q** to disconnect
-without closing the PC's apps. Host monitor modes are not changed by this entry.
+without closing the PC's apps.
 
 ## Remaining checks and decisions
 
