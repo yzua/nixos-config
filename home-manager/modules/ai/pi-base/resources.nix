@@ -15,7 +15,6 @@ let
     "exit-on-quit.ts"
     "done-check.ts"
     "our-free-model.ts"
-    "freepi-provider.ts"
     "prompt-snippets"
     "web-fetch"
     "web-search"

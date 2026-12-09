@@ -26,8 +26,6 @@ pkgs.buildNpmPackage {
     cp ${./extensions/exit-on-quit.ts} "$resources/exit-on-quit.ts"
     cp ${./extensions/done-check.ts} "$resources/done-check.ts"
     cp ${./extensions/our-free-model.ts} "$resources/our-free-model.ts"
-    substitute ${./extensions/freepi-provider.ts} "$resources/freepi-provider.ts" \
-      --replace-fail 'const NODE = "node";' 'const NODE = "${pkgs.lib.getExe pkgs.nodejs_24}";'
     cp -r ${./extensions/prompt-snippets}/. "$resources/prompt-snippets/"
     cp -r ${./extensions/interactive-subagents} "$resources/interactive-subagents"
     cp -r ${./extensions/web-search} "$resources/web-search"

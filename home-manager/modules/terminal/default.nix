@@ -14,9 +14,11 @@
   home.packages = [
     pkgs.ast-grep
     pkgs.bat
+    pkgs.bc
     pkgs.btop
     pkgs.choose
     pkgs.fd
+    pkgs.file
     pkgs.ffmpeg
     pkgs.fx
     pkgs.gh
@@ -24,19 +26,27 @@
     pkgs.htmlq
     pkgs.imagemagick
     pkgs.jq
+    pkgs.kubectl
     pkgs.lazydocker
     pkgs.lazygit
     pkgs.microfetch
     pkgs.mitmproxy
+    pkgs.nixfmt
     pkgs.nmap
     pkgs.nodejs
+    pkgs.nvd
     pkgs.openssl
     pkgs.openssl.dev
     pkgs.pnpm
     pkgs.ripgrep
+    pkgs.ruff
     pkgs.sd
+    pkgs.shellcheck
+    pkgs.shfmt
+    pkgs.sops
     pkgs.tokei
     pkgs.tree
+    pkgs.uv
     pkgs.wireshark-cli
     pkgs.wl-clipboard
     pkgs.yq

@@ -32,7 +32,7 @@ node --test tests/pi-subagents-recall.test.mjs
 bun test tests/pi-network-diagnostics.test.ts
 for suite in \
   audio-startup lighting-startup typing-booster room-camera hand-motion netbird-mullvad steam-mouse-grab herdr-backup voice-action skills skill-audit pi-config pi-profiles pi-home-tv pi-test-support pi-subagents pi-extensions pi-web-search pi-herdr \
-  pi-codex-cache pi-upstream-retry pi-our-free-model pi-freepi-provider pi-resume-dispatch agent-done-check pi-herdr-reporting \
+  pi-codex-cache pi-upstream-retry pi-our-free-model pi-resume-dispatch agent-done-check pi-herdr-reporting \
   pi-re-private-fs pi-re-process pi-re-config pi-re-rea pi-re-android pi-re-runtime pi-re-traffic pi-re-subagent pi-re-research pi-re-browser pi-re-lab; do
   printf '\n== %s ==\n' "$suite"
   python3 -B "tests/$suite.py"

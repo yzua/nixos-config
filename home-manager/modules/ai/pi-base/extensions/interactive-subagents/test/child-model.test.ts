@@ -14,9 +14,8 @@ const families: ModelRef[] = [
   { provider: "codex-lb", id: "gpt-other" },
   { provider: "zai", id: "glm-fixture" },
   { provider: "kilo-free", id: "kilo-auto/free" },
-  { provider: "freepi", id: "deepseek-fixture" },
 ];
-const [codex, codexOther, zai, kilo, freepi] = families;
+const [codex, codexOther, zai, kilo] = families;
 const name = (model: ModelRef) => `${model.provider}/${model.id}`;
 
 // Authenticated catalog without a parent provider (the installed registry
@@ -55,7 +54,7 @@ test("refuses every cross-family model", async () => {
       refused++;
     }
   }
-  assert.equal(refused, 15);
+  assert.equal(refused, 8);
 });
 
 test("profile pins, Claude roles and separate agent dirs cannot bypass the family", async () => {
@@ -243,8 +242,6 @@ test("thinking overrides are validated and normalized independently of model", a
 test("restricted children load the provider shim their model needs", () => {
   assert.equal(providerShim(name(kilo))?.file, "../../../our-free-model.ts");
   assert.match(providerShim(name(kilo))!.missing, /free-model provider extension is missing/);
-  assert.equal(providerShim(name(freepi))?.file, "../../../freepi-provider.ts");
-  assert.match(providerShim(name(freepi))!.missing, /freepi provider extension is missing/);
   for (const model of [name(codex), name(zai), null, undefined])
     assert.equal(providerShim(model), null);
 });

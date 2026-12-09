@@ -18,6 +18,7 @@ Use parallel agents for focused independent work when available, with at most tw
 ## Git
 
 - Pull `main` before starting. Never switch branches in the main checkout; do separate work in a worktree and land it on `main`. Leave no unfinished work behind in a worktree.
+- Waiting on CI: use `gh pr checks --watch --interval 30` or `gh run watch --interval 30`, never the 3-second default, and read many items with one `gh api graphql` query. All agents share one GitHub quota.
 
 ## Skills and subagents
 

@@ -201,14 +201,6 @@ export function providerShim(
       missing: "The free-model provider extension is missing; refusing a fallback model.",
     };
   }
-  if (model?.startsWith("freepi/")) {
-    // freepi models are registered by the third-party freepi plugin extension;
-    // shim the provider onto the plugin's loopback server from this bundle.
-    return {
-      file: "../../../freepi-provider.ts",
-      missing: "The freepi provider extension is missing; refusing a fallback model.",
-    };
-  }
   return null;
 }
 

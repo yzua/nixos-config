@@ -570,8 +570,6 @@ class PiRegressions(unittest.TestCase):
             self.assertIn(f"--model '{expected}'", inherited["command"])
             if parent["provider"] == "kilo-free":
                 self.assertIn("our-free-model.ts", inherited["command"])
-            if parent["provider"] == "freepi":
-                self.assertIn("freepi-provider.ts", inherited["command"])
         self.assertIn("kilo-free/kilo-auto/free", results["listed"])
         self.assertNotIn("codex-lb/gpt-fixture", results["listed"])
         self.assertNotIn("zai/glm-fixture", results["listed"])

@@ -87,7 +87,6 @@ export default function (pi: ExtensionAPI) {
               { provider: "codex-lb", id: "gpt-other" },
               { provider: "zai", id: "glm-fixture" },
               { provider: "kilo-free", id: "kilo-auto/free" },
-              { provider: "freepi", id: "deepseek-fixture" },
             ];
             const parent = {
               ...context,
