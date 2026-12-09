@@ -254,7 +254,7 @@ Coding's initial settings disable native MCP; RE owns its separate session regis
 The Chrome CLI retains its own daemon.
 
 Edit TypeScript directly in `extensions/`: `ask-user-question.ts`,
-`codex-lb-session.ts`, `upstream-retry.ts`, `exit-on-quit.ts`, `prompt-snippets/index.ts`, `web-fetch/index.ts`, `web-search/index.ts`, and
+`codex-lb-session.ts`, `upstream-retry.ts`, `exit-on-quit.ts`, `done-check.ts`, `prompt-snippets/index.ts`, `web-fetch/index.ts`, `web-search/index.ts`, and
 `extensions/interactive-subagents/pi-extension/subagents/`.
 Shared agent roles are in `agents/`; coding prompts remain in `../pi-coding/prompts/`. Stage new files, run the checks and Home Manager
 preview, then `just home-switch` and `/reload` in Pi to load edits.

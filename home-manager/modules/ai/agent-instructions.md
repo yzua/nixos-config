@@ -10,8 +10,7 @@ Use parallel agents for focused independent work when available, with at most tw
 
 ## Replies
 
-- Start every final answer with a nutshell of two or three plain-English lines: what is done and what is not.
-- End every final answer with a `State:` line (committed? pushed? deployed or activated? verified?) and the single next step, or "Done, nothing left".
+- After work that changed files or ran commands with effects, start the final answer with a nutshell of two or three plain-English lines (what is done and what is not) and end it with a `State:` line (committed? pushed? deployed or activated? verified?) plus the single next step, or "Done, nothing left". Answer plain questions plainly, without either.
 - When the next step is obvious and reversible, take it. Ask only when the choice is really mine: one short question with a recommended default.
 - Before a run that will take more than a few minutes, say roughly how long and what you are waiting for.
 - A pasted image path (for example `/tmp/pi-clipboard-*.png`) is an image: read it before answering.

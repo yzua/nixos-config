@@ -39,6 +39,7 @@ in
   imports = [
     ./agent-reach.nix
     ./claude-code.nix
+    ./done-check
     ./herdr.nix
     ./our-free-model.nix
     ./pi-coding

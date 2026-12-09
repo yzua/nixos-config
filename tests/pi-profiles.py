@@ -159,6 +159,7 @@ class NativeBase(unittest.TestCase):
                 "codex-lb-session.ts",
                 "upstream-retry.ts",
                 "exit-on-quit.ts",
+                "done-check.ts",
                 "prompt-snippets/index.ts",
                 "web-search/index.ts",
             )
