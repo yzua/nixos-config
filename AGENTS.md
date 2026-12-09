@@ -1,28 +1,86 @@
 # Repository guidance
 
+NixOS plus standalone Home Manager for a desktop and a laptop. `README.md` covers
+daily commands, output selection, and the layout.
+
 ## Workflow
 
-- `flake.nix` defines desktop and laptop setup facts and wires each NixOS host to a **standalone** Home Manager profile; output names derive from the selected setup. Generation commands select a sole output automatically; with multiple outputs they match hostname and `username@hostname`. Explicit `NIXOS_CONFIG` / `HOME_CONFIG` override selection, not the activation target: Home preview/status/switch still require the caller's username/home, and activation is local. `README.md` documents the workflow; for Firefox profiles, GNOME input sources, MIME defaults, SOPS secrets, audio, gaming, or Tor, read the corresponding feature modules before changing behavior. Firefox profile paths do not migrate browser data.
-- Start workflow changes in `justfile` and `scripts/generation.sh`, which owns selected-output facts, build/review policy, status, and guarded activation. It uses `scripts/config.sh` for output selection and `scripts/saved-preview-build.sh` for saved-preview lifecycle and freshness. Test workflow changes with `bash tests/workflow.sh`, which mocks Nix and activation.
-- `just check` warns about untracked `.nix` files and runs `just verify` (`nix flake check --no-build --no-write-lock-file .`). `just status` only evaluates active, saved, and desired generations. For read-only style checks, run `just fmt-check` and `just lint` from `nix develop`; `just fmt` writes files.
-- Git flakes ignore untracked `.nix` files: stage new modules before evaluation or preview. Start each `.nix` file with a short `#` purpose header; keep the generated hardware file's warning header intact.
-- `just preview` builds/diffs NixOS; `just home-preview` builds/diffs standalone Home Manager and reports managed-file conflicts and declared GNOME input sources (not arbitrary dconf changes). Successful previews save per-output links under `${XDG_STATE_HOME:-$HOME/.local/state}/nixos/`. Review the relevant preview before `just switch` or `just home-switch` (no sudo for Home Manager). Unqualified `nixos-rebuild` uses `/etc/nixos`, not this flake.
-- When moving apps or settings from NixOS to Home Manager, preview and switch Home Manager **first**, then preview and switch NixOS, so apps do not disappear between activations.
-- After changing NixOS or Home Manager config, run `just check` and the relevant preview when feasible. Get approval before a preview requiring a substantial local build; report validation failures rather than activating to test.
-- For behavior with a regression suite, run it directly (`python3 -B tests/<suite>.py`) or run `just test`. `scripts/test.sh` fails on any `tests/*.py` not listed as an automatic or manual suite, so register new suites there.
+- Stage new `.nix` files before evaluating or previewing; Git flakes ignore
+  untracked files. Start each `.nix` file with a short `#` purpose header.
+- After changing NixOS or Home Manager config, run `just check` and the relevant
+  preview (`just preview`, `just home-preview`). Get approval before a preview
+  that needs a substantial local build. Report validation failures; never
+  activate to test.
+- `just check` and `just status` only evaluate. `just fmt-check` and `just lint`
+  are read-only and run from `nix develop`; `just fmt` writes files.
+- Review the saved preview before `just switch` or `just home-switch` (no sudo for
+  Home Manager). Unqualified `nixos-rebuild` uses `/etc/nixos`, not this flake.
+- When moving apps or settings from NixOS to Home Manager, preview and switch Home
+  Manager **first**, then NixOS, so apps do not disappear between activations.
+- `NIXOS_CONFIG` / `HOME_CONFIG` select a configuration, not an activation target:
+  activation is local, and Home commands require the caller's user and home.
+- Workflow changes start in `justfile` and `scripts/generation.sh` (selected-output
+  facts, build/review policy, status, guarded activation). It sources
+  `scripts/config.sh` (output selection) and `scripts/saved-preview-build.sh`
+  (saved-preview lifecycle and freshness). Test with `bash tests/workflow.sh`,
+  which mocks Nix and activation.
+- Before changing Firefox profiles, GNOME input sources, MIME defaults, SOPS
+  secrets, audio, gaming, or Tor, read the feature module. Firefox profile paths
+  do not migrate browser data. `just home-preview` reports managed-file conflicts
+  and declared GNOME input sources, not arbitrary dconf changes.
 
-## Configuration boundaries
+## Where things go
 
-- Keep `flake.nix` for inputs, outputs, tooling, and its copy-sensitive `setup` block. Add new fixed host, account, locale, input, display, GPU, or Git values to `setup` and pass them to consuming modules. Keep generated hardware and storage facts in `hosts/<host>/hardware-configuration.nix`, boot configuration in the host module, and reusable NixOS features in explicit `modules/nixos/` imports. Preserve the generated hardware file's warning header.
-- `home-manager/home.nix` (desktop) and `home-manager/laptop.nix` both import `home-manager/common.nix`, an explicit shared import list that also applies the selected setup's account, and list only their own additional `home-manager/modules/`. App modules add their login launch to `desktop.autostart`, which Niri reads. NixOS owns system services and intentionally system-wide packages; Home Manager owns user apps/preferences. Give each setting one owner. Prefer direct option definitions and feature-named modules; add an enable option, role hierarchy, or host inventory only for real shared behavior.
-- Route configured voice recording mutations through `home-manager/modules/ai/voice/action.sh` so shortcuts respect shared action ownership; verify changes with `python3 -B tests/voice-action.py`.
-- For shared skill preparation or installation changes, read `home-manager/modules/ai/skills.md` and verify with `python3 -B tests/skills.py`; preserve skills.sh ownership of mutable copies.
-- Make **all reusable content** portable: modules, workflows, app settings, templates, tests, and documentation examples. Derive identities, home/device paths, and output names from `setup`, the selected configuration, or the caller; if selection is ambiguous, ask for `NIXOS_CONFIG`/`HOME_CONFIG` rather than guess. Migration history in docs may name this machine, but reusable examples should not.
+- `flake.nix`: inputs, outputs, tooling, and the copy-sensitive `setup` block. Add
+  new fixed host, account, locale, input, display, GPU, or Git values to `setup`
+  and pass them to the modules that use them.
+- `hosts/<host>/`: generated hardware and storage facts
+  (`hardware-configuration.nix`; keep its warning header and contents intact) and
+  boot configuration.
+- `modules/nixos/`: reusable system features, imported explicitly by each host.
+- `home-manager/`: `home.nix` (desktop) and `laptop.nix` both import `common.nix`,
+  the explicit shared import list, and add only their own modules. App modules add
+  their login launch to `desktop.autostart`, which Niri reads.
+- `apps/`: source of the Pi profiles (`pi-base`, `pi-coding`, `pi-home`, `pi-re`)
+  with their suites in `apps/tests/`. The Nix modules that package and install
+  them stay in `home-manager/modules/ai/` and reference `apps/` by path.
+- `tests/`: workflow, configuration, and desktop-helper suites. Run one directly
+  (`python3 -B tests/<suite>.py`) or all with `just test`. `scripts/test.sh` fails
+  on any suite in either test folder that it does not list as automatic or
+  manual, so register new suites there.
+- NixOS owns system services and intentionally system-wide packages; Home Manager
+  owns user apps and preferences. Give each setting one owner.
+- Prefer direct option definitions and feature-named modules. Add an enable
+  option, role hierarchy, or host inventory only for real shared behavior.
+- Keep reusable content portable: derive identities, home and device paths, and
+  output names from `setup`, the selected configuration, or the caller. If
+  selection is ambiguous, ask for `NIXOS_CONFIG` / `HOME_CONFIG` rather than guess.
+
+## Feature rules
+
+- Voice recording: route mutations through `home-manager/modules/ai/voice/action.sh`
+  so shortcuts respect shared action ownership. Verify with
+  `python3 -B tests/voice-action.py`.
+- Shared skills: read `home-manager/modules/ai/skills.md` before changing
+  preparation or installation, keep skills.sh ownership of mutable copies, and
+  verify with `python3 -B tests/skills.py`.
 
 ## Safety constraints
 
-- Before adding/installing a package, check whether configured trusted caches provide it. For substantial local builds, prefer a maintained prebuilt Nixpkgs variant or official binary packaged through Nix when suitable; explain the tradeoff and get approval before building. Add no untrusted caches or unverified binaries silently.
-- Preserve the installed `setup.stateVersion` and independently declared `laptopSetup.stateVersion` system/home values; change only for a deliberate, reviewed state migration, not a routine dependency update.
-- Keep plaintext credentials, tokens, passwords, and private keys out of Git and Nix store paths; SOPS-encrypted secret files may be committed. Discuss secret management before introducing a new approach.
-- Keep dependency edits focused: update `flake.lock` and unrelated inputs only in a separately reviewed dependency change with build previews. If a fixed-output hash mismatches, verify the intended upstream artifact before accepting a new hash.
-- Preserve activation guards: NixOS hostname must match the running host unless a rename is explicitly approved (`ALLOW_HOST_RENAME=1 just switch`); Home Manager user/home must match the caller. Switch only the saved, still-current preview build; `check` and `status` must never activate.
+- Packages: check the configured trusted caches first. For a substantial local
+  build, prefer a maintained prebuilt Nixpkgs variant or an official binary
+  packaged through Nix, explain the tradeoff, and get approval. Add no untrusted
+  caches or unverified binaries silently.
+- State versions: preserve `setup.stateVersion` and the independently declared
+  `laptopSetup.stateVersion`. Change them only in a deliberate, reviewed state
+  migration.
+- Secrets: keep plaintext credentials, tokens, passwords, and private keys out of
+  Git and Nix store paths. SOPS-encrypted files may be committed. Discuss secret
+  management before introducing a new approach.
+- Dependencies: update `flake.lock` and inputs only in a separately reviewed
+  change with build previews. On a fixed-output hash mismatch, verify the intended
+  upstream artifact before accepting a new hash.
+- Activation guards: the NixOS hostname must match the running host unless a
+  rename is explicitly approved (`ALLOW_HOST_RENAME=1 just switch`); the Home Manager user and home must match the
+  caller. Switch only the saved, still-current preview build. `check` and `status`
+  must never activate.
