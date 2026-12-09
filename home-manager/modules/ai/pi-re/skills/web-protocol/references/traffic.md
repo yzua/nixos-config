@@ -30,7 +30,7 @@ modes below need their own routing/readiness and scope checks.
 
 For bounded saved HAR/native flow inspection, load
 [rea-analysis](../../rea-analysis/SKILL.md). `pi-re rea inspect-web-network-capture`
-and root MCP `inspect_web_network_capture` use the pinned mitmdump 12.2.3 adapter
+and root MCP `inspect_web_network_capture` use the pinned mitmdump (12.x; exact version in `pi-re doctor --json`) adapter
 without fetching recorded URLs. Select original record ordinals and preserve
 producer/byte-coverage unknowns. The upstream adapter caps input at 32 MiB;
 record selection does not avoid whole-file admission/decoding. For larger owned

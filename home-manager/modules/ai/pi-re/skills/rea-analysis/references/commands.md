@@ -171,7 +171,7 @@ pi-re rea decode-android-resources --help
 ```
 
 Saved capture inspection never fetches recorded URLs. Native flow decoding uses
-pinned mitmdump 12.2.3; the adapter has a 32 MiB input cap. Keep originals private
+pinned mitmdump (12.x; exact version in `pi-re doctor --json`); the adapter has a 32 MiB input cap. Keep originals private
 and read [traffic](../../web-protocol/references/traffic.md) for release policy.
 Browser scenarios use the pinned Chrome executable with an owned profile or an
 explicit dedicated loopback CDP endpoint. Passive page inspection/listing does
@@ -189,7 +189,7 @@ For saved PCAP/PCAPNG, use `inspect-packet-capture` for selected fields/filters 
 bounded matching pages; `inspect-packet-fields` discovers installed definitions.
 `inspect-pcap-client` reports the selected TShark/capinfos installation and
 `inspect-pcap-capture` summarizes endpoints/DNS/SNI/protocols. Managed Wireshark
-4.6.9 satisfies the admitted 4.x profile but differs from upstream's recorded
+4.6.10 satisfies the admitted 4.x profile but differs from upstream's recorded
 4.6.6. Both packet adapters use pinned `prlimit`; no live packet capture, hardware
 acquisition or extra capture privileges are configured. Keep packet payloads private.
 

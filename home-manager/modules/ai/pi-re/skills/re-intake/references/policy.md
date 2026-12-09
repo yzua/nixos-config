@@ -42,9 +42,9 @@ partial result. A passing path does not certify unrelated combinations. Never
 use an error hint as permission to download a tool, update a runtime or change scope.
 
 Record actual doctor labels, including installed-unqualified where reported,
-without overriding them from these guides. Recorded live coverage is summarized
-in the [README](../../../README.md#verification-and-readiness); broader packs and
-negative/adversarial coverage remain incomplete.
+without overriding them from these guides. Owned-fixture checks are listed
+in the [README](../../../README.md#verification-and-readiness); live agent trials,
+broader packs and negative/adversarial coverage are not recorded there.
 
 Implemented interfaces include `pi-re device` and `pi-re frida`, with owned-lab
 selection/root checks and bundled attach instrumentation. Their status/help side

@@ -56,6 +56,8 @@ This anchors API shapes, not a toolchain pin. Record installed Ghidra/JDK versio
 and local matching API/help revision before code. A baseline method absent in
 the installed release is blocked.
 
+`analyzeHeadless` is not on PATH; resolve it as
+`"$(jq -r .rea.ghidra "$PI_RE_CONFIG")/support/analyzeHeadless"`.
 The documented batch shape is:
 
 ```text

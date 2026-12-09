@@ -41,8 +41,10 @@ ordinary coding Pi and shared skills.sh installations remain unchanged.
   `sha256-cNpMrJ0Eh8F3bGZAPV9v55mR8bo0+ulkFgN94ZUBl+E=`.
   Signer fingerprint: `5BE8A3F6C8A5C01D106C0AD820B1A390B168D356`.
   Repack/ELF/shebang patch only; no Node/V8 compilation or global overlay.
-  Selected Nixpkgs Node 22.23.3/24.21.0/26.11.1 are cached but below REA 6.8's
-  `^22.23.4 || ^24.22.1 || >=26.12.1` requirement. The chosen 24.x runtime also
+  When this was pinned, Nixpkgs Node 22.23.3/24.21.0/26.11.1 were below REA 6.8's
+  `^22.23.4 || ^24.22.1 || >=26.12.1` requirement. The current Nixpkgs Node
+  (22.23.5/24.22.3/26.14.0) satisfies it, so replacing `node.nix` is a separate
+  reviewed change. The chosen 24.x runtime also
   supplies SQLite's `DatabaseSync.limits`. Existing trusted caches supply the
   repack's dependencies; no cache or `flake.lock` change is needed.
 - **Ghidra 12.1.4**: official
@@ -82,7 +84,7 @@ Evidence can build/export/serve/compare local environments; serving owns a liste
 and exports can contain response bodies. Derived behavior is not a complete clone.
 
 Managed absolute paths supply Apktool, owned-lab ADB, mitmdump, Chrome, GNU objdump,
-TShark/capinfos and resource limiters. Wireshark 4.x is admitted; selected 4.6.9
+TShark/capinfos and resource limiters. Wireshark 4.x is admitted; selected 4.6.10
 can differ from upstream's verified build, so test saved captures locally.
 No live capture permissions or system services are added.
 

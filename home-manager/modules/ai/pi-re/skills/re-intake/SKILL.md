@@ -83,6 +83,7 @@ Intake does not implicitly invoke lifecycle or live runtime probes.
 | Client/mock/semantic adapter/gateway | [adapter-build](../adapter-build/SKILL.md) | Fixture-tested supported behavior |
 | Browser DOM/console/network exploration | [re-browser](../re-browser/SKILL.md) | Owned-page selected evidence |
 | Android semantic UI action | [re-device](../re-device/SKILL.md) | Scoped action and verified UI result |
+| JS/Electron, SQLite, packaged/bytecode artifacts, saved HAR/PCAP | [rea-analysis](../rea-analysis/SKILL.md) | Evidence-backed REA query result |
 
 For ambiguous requests, choose intake before live work. Cross-domain questions
 load the next skill at the branch, not the entire bundle at startup.

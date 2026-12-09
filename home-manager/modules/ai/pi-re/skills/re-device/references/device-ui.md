@@ -17,10 +17,10 @@ Use matching installed help for varying command/API details. Corrective hints
 remain subject to scope; they never authorize installation/upload/retargeting.
 
 Follow the [contract's coverage rule](../../../contract.md#interfaces) and
-shared policy; current root/helper/session checks remain necessary. Recorded
-owned-fixture and fresh-agent coverage is in the
-[README](../../../README.md#verification-and-readiness), not a claim about every
-app or UI/backend combination.
+shared policy; current root/helper/session checks remain necessary. Owned-fixture
+checks are listed in the
+[README](../../../README.md#verification-and-readiness); they are not a claim about
+every app or UI/backend combination.
 
 ## Implemented `pi-re device` selection
 

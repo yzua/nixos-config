@@ -70,7 +70,8 @@ contract evidence for those fixtures, not equivalence to an entire private API.
 
 ## Other protocols
 
-Use already enabled tools only for an observed need: offline `tshark -r` with a
+Use already enabled tools only for an observed need (pi-re puts none of `tshark`,
+`grpcurl` or Playwright on PATH; for saved PCAP use `pi-re rea inspect-pcap-capture`): offline `tshark -r` with a
 selected display filter/fields for PCAP; grpcurl for a scoped gRPC call with
 schema/reflection assumptions; protobuf decoding for known framing/schema;
 OpenSSL for selected TLS/encoding evidence. Read installed help and matching

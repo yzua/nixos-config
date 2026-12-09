@@ -38,8 +38,9 @@ pi-home tv launch nuvio --execute    # normal launch of the configured app
 Mutations require both a saved pairing and `--execute`. Exact volume uses Samsung's
 LAN UPnP RenderingControl endpoint on port 9197, restricted to GetVolume/SetVolume;
 it authenticates the WebSocket first, sets at most once and verifies numeric read-back.
-Reads need no pairing. Preserve mute/playback; volume 100 is maximum and requires
-explicit confirmation. No hostname discovery, arbitrary SOAP or automatic retry is exposed.
+Reads need no pairing. Preserve mute/playback. Volume 100 is maximum; the CLI
+sets it with `--execute` alone, so the skill asks for explicit confirmation first.
+No hostname discovery, arbitrary SOAP or automatic retry is exposed.
 The `--execute` flag records CLI intent;
 it is not an OS permission boundary. The assistant's skill requires a current user
 request. Pairing may show an Allow prompt; the user approves it directly. Existing

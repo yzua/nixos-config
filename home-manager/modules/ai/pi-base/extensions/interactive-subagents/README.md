@@ -91,6 +91,8 @@ If the reply arrives while the sub-agent is still mid-turn, it is absorbed into 
 
 All three are autonomous (`auto-exit: true`) and carry their identity in the system prompt (`system-prompt: append`).
 
+In this repository, Home Manager links `pi-base/agents/` as the global `~/.pi/agent/agents`, which overrides these fallbacks: those roles set no model (they inherit the parent's), scout also has `bash`, and a `reviewer` role is added. Explicit-load Base/Home/RE roots ignore project `.pi/agents/`.
+
 ## Custom agents
 
 Place a `.md` file in `.pi/agents/` (project) or `~/.pi/agent/agents/` (global). Discovery priority: **project > global > package-bundled** — a project-local file overrides a bundled agent with the same name.

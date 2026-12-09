@@ -26,8 +26,10 @@ for a detected 3.x release use its installed help and matching
 2.x resource/build defaults. Decode/smali/resource output is evidence; build is
 a separate mutation. No compatibility across all releases is claimed.
 
-SDK tooling: `apkanalyzer --help`, `aapt2 --help`, and `apksigner --help` from the
-selected SDK packages are version authority. Primary references:
+SDK tooling: `apkanalyzer --help` (on PATH) and `aapt2 --help` / `apksigner --help`
+from the selected SDK packages are version authority. `aapt2` and `apksigner` are not
+on PATH; run them from
+`"$(jq -r .android.sdkRoot "$PI_RE_CONFIG")/build-tools/35.0.0/"`. Primary references:
 [apkanalyzer](https://developer.android.com/tools/apkanalyzer),
 [aapt2](https://developer.android.com/tools/aapt2),
 [apksigner](https://developer.android.com/tools/apksigner).

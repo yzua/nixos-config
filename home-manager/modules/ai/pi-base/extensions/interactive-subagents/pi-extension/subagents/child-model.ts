@@ -1,5 +1,5 @@
 // Child model policy for a Subagent loadout: provider family, enabled-model
-// scoping, stale-pin migration, thinking validation and provider shims.
+// scoping, thinking validation and provider shims.
 // Plain values in, plain values out; callers own Pi context and launching.
 
 export interface ModelRef {

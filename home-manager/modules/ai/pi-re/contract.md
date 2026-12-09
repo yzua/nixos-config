@@ -58,9 +58,9 @@ ownership, recovery and capability interpretation, and
   Chrome CLI work and preserve its owned-instance, scope and cleanup requirements.
 - `research_subagent({name, task, cwd?, timeout_seconds?})` and
   `research_subagent_message({name, message, timeout_seconds?})`: root-only named
-  documentation/source-review workers, up to four concurrent turns across this
-  RE profile. Defaults: 600 seconds/turn, configurable ceiling 1800 seconds through
-  `setup.pi.research`. Only bounded `research_read`/`research_list` within the pinned
+  documentation/source-review workers, up to `setup.pi.research.maxConcurrent` concurrent turns
+  (4 desktop, 2 laptop) across this RE profile. Defaults: 600 seconds/turn and an
+  1800-second ceiling, both set in `setup.pi.research` (ceiling at most 3600). Only bounded `research_read`/`research_list` within the pinned
   source root plus web search/fetch; no shell/edit/runtime/MCP/nested delegation.
   Calls return after a turn finishes; follow-ups resume completed native sessions,
   not steer live workers. Names belong to the parent root session. Exclusive

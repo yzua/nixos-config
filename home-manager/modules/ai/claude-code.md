@@ -41,8 +41,10 @@ select a conversation from Claude's local history. See [Herdr session restore][r
 - [Shared skills](skills.md) remain installer-owned. Claude Code reads the
   existing symlinked skill directories in `~/.claude/skills`; there is no second
   skill bundle to maintain. See [skill locations][skills].
-- Home Manager seeds `~/.claude/settings.json` only if absent. Changes from
-  `/config` remain writable and survive activation. The managed status line
+- Home Manager seeds `~/.claude/settings.json` only if absent, with the status
+  line, the clear-context option at plan approval, and an empty commit
+  attribution (`attribution.commit`). Changes from `/config` remain writable and
+  survive activation. The managed status line
   shows the model, context usage, and 5-hour and 7-day usage when reported by
   Claude. It formats Claude's local JSON input without calling an API. If you
   already have user settings, you can opt in by adding the following field to
@@ -58,9 +60,17 @@ select a conversation from Claude's local history. See [Herdr session restore][r
 }
 ```
 
+- Every activation merges one `Stop` hook (`agent-done-check claude`) and one
+  `Notification` hook (`agent-notify claude`, for permission and idle prompts)
+  into the writable settings, replacing only its own earlier entry. The Stop hook
+  asks for a `State:` line when a turn leaves uncommitted or unpushed Git work;
+  it never commits or pushes. See `done-check/default.nix`.
+
 Authentication, session history, model selection, permissions and local
 preferences remain with Claude. The setup adds no permission grants, MCP
-servers, or plugins. No Pi or Codex settings change.
+servers, or plugins. Pi settings do not change. The same done-check module also
+adds a Stop hook to `~/.codex/hooks.json` and, if `~/.codex/config.toml` exists
+without a `notify` line, sets Codex's `notify` program to `agent-notify codex`.
 
 [restore]: https://herdr.dev/tui/docs/session-state/#native-agent-session-restore
 [package]: https://github.com/numtide/llm-agents.nix/blob/08b7e31f36a9e1edbbe03075e53bf384193cb41d/packages/claude-code/package.nix

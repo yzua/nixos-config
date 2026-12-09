@@ -42,14 +42,12 @@ Sessions and lab state remain under `${XDG_STATE_HOME:-$HOME/.local/state}/pi-re
 No credentials enter the Nix store; later login/default changes are shared.
 
 The launcher retains Pi's default system prompt and explicitly loads the compact
-contract, the shared Chrome DevTools skill, ten reviewed adapter/domain skills and
-seven prompts. Roots additionally
-load the matching official REA skill (version 49) and all seven upstream references. Ambient context, project trust,
+contract, ten reviewed adapter/domain skills and seven prompts. Roots additionally
+load the shared Chrome DevTools skill, the matching official REA skill (version 49) and all seven upstream references. Ambient context, project trust,
 skills, extensions, themes and prompts are suppressed. Foreign session files and
 resource-control flags are rejected. The root profile explicitly loads only its
-reviewed RE and named research-worker extensions plus the base's common catalog:
-questions, search/fetch, retry normalization, network diagnostics, prompt snippets
-and the pinned Herdr reporter. Root codemode uses the native built-in; native MCP
+reviewed RE and named research-worker extensions plus the base's whole common
+catalog (`extensionNames` in `../pi-base/resources.nix`) and the pinned Herdr reporter. Root codemode uses the native built-in; native MCP
 is instantiated once through its public factory with an empty file-config loader. Runtime Flash children load no extensions;
 research workers load only their read-only source tools and web extensions.
 A reviewed extension registers only the pinned `rea` server for the current
@@ -77,7 +75,7 @@ without automatically importing project resources or root MCP.
 Main sessions inherit the shared model/provider/thinking defaults, or explicit
 `--model`/`--provider`/`--thinking` selections. Fresh 180-second runtime child jobs
 remain fixed at Z.ai GLM-5.3-Flash/high (maximum two, 16 KiB summaries). The same
-fixed Flash model powers the separately configured named research pool (up to four slots); shared default
+fixed Flash model powers the separately configured named research pool (up to `setup.pi.research.maxConcurrent` slots); shared default
 changes do not change worker models. The Coding Plan endpoint is
 `https://api.z.ai/api/coding/paas/v4`; credentials remain private runtime state.
 REA 6.8.0 provides native, Android, JavaScript/Electron, portable managed/package,
@@ -120,7 +118,7 @@ existing response limits and regressions in `tests/pi-extensions.py` and
 
 Root sessions expose `research_subagent` and `research_subagent_message` for
 public-documentation and source review. Give each worker a lowercase name and
-specific approved source directory. There are **up to four concurrent research slots**
+specific approved source directory. There are **up to four concurrent research slots** (two on the laptop)
 across the caller's RE profile, separate from the two runtime RE slots.
 `setup.pi.research` selects concurrency (desktop 4, laptop 2), default turn duration
 (currently 600 seconds) and per-turn maximum duration (currently 1800 seconds;
@@ -403,6 +401,8 @@ python3 -B tests/pi-re-android.py
 python3 -B tests/pi-re-runtime.py
 python3 -B tests/pi-re-traffic.py
 python3 -B tests/pi-re-subagent.py
+python3 -B tests/pi-re-research.py
+python3 -B tests/pi-re-browser.py
 python3 -B tests/pi-re-lab.py
 python3 -B tests/pi-re-loader.py --pi-re "$(command -v pi-re)"
 just check

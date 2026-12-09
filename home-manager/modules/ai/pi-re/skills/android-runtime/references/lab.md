@@ -2,9 +2,9 @@
 
 Apply the [open-box contract](../../../contract.md#open-box-autonomy) to the
 requested app/lab before boot/root, Frida, capture and **guest system CA** setup.
-Recorded owned-fixture and fresh-agent coverage is in the
-[README](../../../README.md#verification-and-readiness); arbitrary apps, unknown
-samples and broader packs remain outside that evidence.
+Owned-fixture checks are listed in the
+[README](../../../README.md#verification-and-readiness); live agent trials,
+arbitrary apps, unknown samples and broader packs are not recorded there.
 
 ## Lifecycle
 
@@ -59,7 +59,7 @@ pi-re lab stop --json
 ```
 
 `start` boots/reuses only the setup-selected owned non-Play API35 emulator,
-verifies serial-specific `adb root` and UID0, starts a dedicated mitmdump12.2.3
+verifies serial-specific `adb root` and UID0, starts a dedicated mitmdump (12.x)
 listener on loopback at the setup-configured port, installs its **public** CA in
 the guest, assigns the emulator's `10.0.2.2:<port>` proxy and starts matched Frida.
 Default all-hostname forward capture and optional exact-host narrowing follow
@@ -127,8 +127,8 @@ expired loopback-origin mapping. Failure attempts independent whole-lab cleanup;
 inspect any recovery warnings. A Frida graceful-stop timeout can be reported even
 when subsequent verified VM shutdown removes that guest process; do not confuse
 that warning with a still-running server or silently discard it. Raw flows are not automatically sanitized release
-artifacts. This check measures the owned tool path; fresh-agent trial coverage
-is reported separately in the README, not inferred from this check.
+artifacts. This check measures the owned tool path; it does not establish
+fresh-agent trial coverage.
 
 ## Java bridge outside the native probe
 

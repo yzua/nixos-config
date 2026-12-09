@@ -9,7 +9,10 @@ pi-base                 shared executable, preferences and immutable common reso
 
 `pi-base` also opens a neutral explicit-load chat. The common extension catalog in
 `resources.nix` owns questions, web search, web/PDF fetching, interactive subagents,
-retry normalization, prompt snippets, network diagnostics and pinned Herdr integration.
+retry normalization, prompt snippets, network diagnostics, the Codex-LB session
+transport, the loopback `kilo-free` provider (`our-free-model.ts`), a Git-state done
+check (`done-check.ts`, which runs `agent-done-check pi` before a root turn settles),
+a forced exit two seconds after quit (`exit-on-quit.ts`) and pinned Herdr integration.
 All root profiles inherit this catalog, not duplicated implementations. Base also
 provides the managed Chrome DevTools CLI and the shared `chrome-devtools-cli` skill.
 Explicit-load roots select its complete pinned directory (including references);
@@ -79,7 +82,7 @@ no settings preferences are imported. A separate RE migration marker records the
 backup path and merge policy. Reappearing legacy files block launch rather than silently selecting a stale
 login. No secrets enter Nix evaluation, the store or logs.
 
-RE and Home suppress ambient resource discovery despite sharing settings. RE's native
+RE, Home and Base suppress ambient resource discovery despite sharing settings. RE's native
 MCP factory has an empty file-config loader and registers only its pinned session
 server; coding/project MCP files are not read or connected. Home/Base disable MCP.
 Specialized RE workers retain their restricted tool/model/loadout contracts. General
@@ -151,9 +154,8 @@ Root profiles use the saved default model. Pi subagents instead pin the parent's
 parent with `/model` does not change the saved global default. Overrides and role
 models must match an authenticated exact ID within the parent's provider family:
 
-- `codex-lb` parents can use only `codex-lb` models.
-- `zai` (GLM) parents can use only `zai` models.
-- Other providers stay within their own provider.
+- Every provider family is just the parent's own provider; for example, `codex-lb`
+  parents can use only `codex-lb` models and `zai` (GLM) parents only `zai` models.
 
 Use `provider/model` when ambiguous. A nonempty model scope further narrows
 explicit choices when it intersects the family catalog; default inheritance keeps
@@ -254,7 +256,7 @@ Coding's initial settings disable native MCP; RE owns its separate session regis
 The Chrome CLI retains its own daemon.
 
 Edit TypeScript directly in `extensions/`: `ask-user-question.ts`,
-`codex-lb-session.ts`, `upstream-retry.ts`, `exit-on-quit.ts`, `done-check.ts`, `prompt-snippets/index.ts`, `web-fetch/index.ts`, `web-search/index.ts`, and
+`network-diagnostics.ts`, `our-free-model.ts`, `codex-lb-session.ts`, `upstream-retry.ts`, `exit-on-quit.ts`, `done-check.ts`, `prompt-snippets/index.ts`, `web-fetch/index.ts`, `web-search/index.ts`, and
 `extensions/interactive-subagents/pi-extension/subagents/`.
 Shared agent roles are in `agents/`; coding prompts remain in `../pi-coding/prompts/`. Stage new files, run the checks and Home Manager
 preview, then `just home-switch` and `/reload` in Pi to load edits.
@@ -284,7 +286,7 @@ permitted/loadable, but are omitted from the visible tool listing. Paths and fil
 are resolved at call time; only child permissions are pinned.
 
 `child-model.ts` owns child model policy as plain values: provider families,
-enabled-model scoping, stale Codex-LB pin migration, thinking validation, the
+enabled-model scoping, thinking validation, the
 steering/resume family guard and provider shim selection.
 
 `SubagentRuns` in `runs.ts` owns spawn, message (steer or resume) and list:
@@ -373,5 +375,8 @@ Pi's real loader and a loopback Responses server, including distinct nested
 request identities, unrelated providers, explicit overrides, disabled caching,
 configured model/auth preservation, and real restricted child launch/resume
 commands without widening tools. It makes no paid model calls.
+`bun test tests/pi-network-diagnostics.test.ts` checks `/net-debug` logging;
+`python3 -B tests/pi-herdr-reporting.py` and `python3 -B tests/agent-done-check.py`
+cover Herdr reporting and the done check. `just test` runs every automatic suite.
 Run `just check` and `just home-preview` before activation. Smoke-test browser
 use and real tmux subagent completion/follow-up with the installed Pi.

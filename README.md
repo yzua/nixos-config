@@ -41,8 +41,10 @@ The desktop and MacBook share tools, account preferences, and dependency pins.
 The laptop keeps its generated storage/Broadcom configuration and installed state
 version, adds Intel graphics, Retina scaling, touchpad and power management, and
 retains GNOME as a fallback to Niri. Its Home Manager profile includes the
-on-demand Android/RE lab and large multilingual voice model, but omits gaming,
-OpenDesign, and unrelated desktop AI applications. Mullvad, NetBird, and Tailscale
+on-demand Android/RE lab and large multilingual voice model, but omits the
+desktop-only imports in `home-manager/home.nix`: gaming, ARTEX, Home SOPS secrets,
+desktop hardware apps (EasyEffects, peripherals, Room Cam), and `modules/ai`
+(OpenDesign, Herdr layout backups, other desktop AI apps). Mullvad, NetBird, and Tailscale
 have separate device enrollment. The normal desktop apps and VPN UIs start with
 Niri; the emulator remains on-demand. See [MacBook hardware and readiness notes](hosts/macbook/README.md)
 for camera/video support, resource limits, VPN prerequisites, and remaining checks.
@@ -89,6 +91,11 @@ the reversible 16:9 Steam Big Picture entry.
 Room Cam (`docs/room-camera.md`) provides on-demand full-resolution viewing,
 local person alerts, and a hand-landmark/gesture data playground, without
 recording or remote access.
+Agent Reach (`docs/agent-reach.md`) adds a pinned CLI for public and browser-backed
+platform searches, with explicit login handling for X and Reddit.
+On the desktop, `services.artex` (`home-manager/modules/artex.nix`) runs the local
+ARTEX checkout (default `~/Documents/ada/artex-global`) and its project PostgreSQL
+cluster as loopback-only user services that start at login.
 
 Typing assistance uses IBus Typing Booster. In Niri, **Super+Shift+B** switches
 between writing assistance and the previously selected IBus engine; keyboard
@@ -113,7 +120,9 @@ just switch         # apply the reviewed build
 ```
 
 Review each preview before switching. Switches require a current saved preview
-and check the system hostname or Home Manager user and home directory.
+and check the system hostname or Home Manager user and home directory. To
+deliberately rename the running host to the selected output's hostname, run
+`ALLOW_HOST_RENAME=1 just switch`.
 When moving apps from NixOS to Home Manager, apply Home Manager first.
 Successful previews retain their builds with per-output GC roots under the caller's
 XDG state directory. Failed builds or reviews leave the previous saved preview intact.
@@ -152,11 +161,11 @@ opt-in commands.
 `just test-preview-roots-gc` separately verifies preview retention by running GC
 only in a disposable local Nix store, never on the workstation store.
 
-Agent Reach (`docs/agent-reach.md`) adds a pinned CLI for public and browser-backed
-platform searches, with explicit login handling for X and Reddit.
-
 [Claude Code](home-manager/modules/ai/claude-code.md) is available on both profiles,
 with shared working instructions and skills, plus a model and usage status line.
+`home-manager/modules/ai/done-check` adds Claude Code and Codex Stop hooks (and a
+Pi base extension) that ask for a `State:` line when a turn leaves uncommitted or unpushed Git work,
+and desktop notifications when Claude Code or Codex waits for you.
 
 ## Pi profiles
 
@@ -182,22 +191,29 @@ or background service. Device actions require an explicit request.
 - `docs/`: local-only operating guides and historical research, Git-ignored and
   not published. Research is not a current package or readiness inventory.
 - `flake.nix` and `flake.lock`: outputs and pinned dependencies.
-- `hosts/`: hardware and host settings. `modules/nixos/` holds reusable system
-  settings, grouped into `desktop/` infrastructure and `networking/` VPN/Tor
-  services, with explicit imports in each host.
+- `hosts/`: hardware and host settings (`hosts/PC`, `hosts/macbook`).
+  `modules/nixos/` holds reusable system settings, grouped into `desktop/`
+  infrastructure and `networking/` VPN/Tor services, with explicit imports in
+  each host; shared host settings live in `modules/nixos/base.nix`.
 - `packages/`: custom package definitions and their sources, shared by flake
   outputs and profiles.
 - `home-manager/`: user apps and preferences. Under `modules/`, `desktop/`
   groups GNOME, Niri, and Noctalia settings; `desktop-apps/` owns applications;
-  `terminal/` groups CLI tools, terminal/shell settings, tmux, and Git.
+  `terminal/` groups CLI tools, terminal/shell settings, tmux, and Git; `ai/`
+  holds agent CLIs, Pi profiles, shared skills and voice actions; `vscode/`
+  holds editor settings.
   The entry points `home-manager/home.nix` (desktop) and `home-manager/laptop.nix`
-  import the shared `home-manager/common.nix` and list only their differences;
-  shared host settings live in `modules/nixos/base.nix`.
+  import the shared `home-manager/common.nix` and list only their differences.
   [Shared skills ownership](home-manager/modules/ai/skills.md) explains pinned
   preparation, mutable installed copies, and installation limitations.
+- `secrets/`: SOPS-encrypted YAML only; `.sops.yaml` holds the creation rules.
 - `justfile`: command menu and checks; `scripts/generation.sh`: build/review policy,
-  status, and guarded switches; `scripts/saved-preview-build.sh`: saved-preview
-  lifecycle and freshness.
+  status, and guarded switches (`status.sh`, `home-preview.sh` and `home-switch.sh`
+  are thin wrappers); `scripts/config.sh`: output selection;
+  `scripts/saved-preview-build.sh`: saved-preview lifecycle and freshness;
+  `scripts/test.sh`: the `just test` suite list.
+- `tests/`: offline regression suites; `tests/nixeval.py` evaluates flake outputs
+  by name.
 
 ## License
 

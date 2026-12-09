@@ -69,7 +69,7 @@ must match exactly. Tools has a separate version sequence, not numeric equality.
 The bundled server branch supports Android x86_64; other ABIs are blocked there.
 
 Frida **17** removes Java/ObjC/Swift bridges from bare GumJS. The pinned official
-frida-tools **14.6.1** package supplies a local bundled Java bridge. The supported
+frida-tools package (**14.x** in the current Nixpkgs pin) supplies a local bundled Java bridge. The supported
 CLI loads it lazily; Python-created scripts must load that bundled bridge
 explicitly before task JS instead of presuming global `Java`. `lab check` uses
 this Python route and correlates a UI click, Java hook and Counter change.

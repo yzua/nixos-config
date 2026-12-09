@@ -54,7 +54,9 @@ and provider credentials out of fixtures/code/config/model-visible commands.
 
 ## Smallest useful example
 
-After guide/version/module review, on one owned local Caddyfile:
+After guide/version/module review, on one owned local Caddyfile. pi-re does not
+provision Caddy (doctor reports `gateway` unavailable); use an already installed,
+approved Caddy or report this branch blocked.
 
 ```bash
 caddy adapt --config "$CADDYFILE" --adapter caddyfile > "$PRIVATE_JSON"
