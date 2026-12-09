@@ -21,6 +21,7 @@
     pkgs.file
     pkgs.ffmpeg
     pkgs.fx
+    pkgs.gcx
     pkgs.gh
     pkgs.hcloud
     pkgs.htmlq
@@ -47,6 +48,7 @@
     pkgs.tokei
     pkgs.tree
     pkgs.uv
+    pkgs.vulnix
     pkgs.wireshark-cli
     pkgs.wl-clipboard
     pkgs.yq

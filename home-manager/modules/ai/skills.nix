@@ -62,6 +62,15 @@ let
       ];
       repairUiSearch = true;
     }
+    {
+      # Only the skill; the plugin's own agents and Stop hooks are not installed.
+      owner = "trailofbits";
+      repo = "skills";
+      rev = "149d7b21f4067765b82e67029730b42d228ef4b4";
+      hash = "sha256-8NBnk9sFW1IMkd+qmTvLKweh3CkeJaALEZBLs3GaxlM=";
+      subdir = "/plugins/fp-check/skills";
+      skill = "fp-check";
+    }
   ];
   officecliRev = "ffa8a0afbe2e9686abd636368e3da38c50f22131";
   # The repository root is the skill; install its instructions, not the 90 MB of sources.

@@ -29,6 +29,12 @@ Invoke it by name, for example: “Use impeccable to audit this interface.”
 Browser-backed commands still need a locally available browser. Update
 its skill and engine pins through Nix rather than the upstream self-updater.
 
+The pinned `fp-check` skill from Trail of Bits verifies whether a suspected security
+finding is real. Only the skill directory is installed; its deep-verification path
+names plugin agents and Stop hooks that this module does not install, so agents use
+generic subagents for those phases. Invoke it by name, for example: “Use fp-check on
+this finding.”
+
 The local [app-design skill](skills/app-design/SKILL.md) connects product context,
 layout exploration, implementation, and browser critique for web apps and
 dashboards. Invoke it by name, for example: “Use app-design to improve this
