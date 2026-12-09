@@ -15,6 +15,13 @@ let
   httpsSecret = "netbird-mullvad-private-https-endpoint";
   routedSecret = "netbird-mullvad-routed-https-endpoint";
   stateDirectory = "/run/${unit}";
+  # Each endpoint is one key of the same encrypted file, readable by root only.
+  addressSecret = key: {
+    sopsFile = ../../../secrets/netbird-mullvad.yaml;
+    inherit key;
+    mode = "0400";
+    restartUnits = [ "${unit}.service" ];
+  };
   command =
     action:
     lib.escapeShellArgs [
@@ -43,24 +50,9 @@ in
   ];
 
   sops.secrets = lib.mkIf enabled {
-    ${routedSecret} = {
-      sopsFile = ../../../secrets/netbird-mullvad.yaml;
-      key = "routed_https_ipv4";
-      mode = "0400";
-      restartUnits = [ "${unit}.service" ];
-    };
-    ${httpsSecret} = {
-      sopsFile = ../../../secrets/netbird-mullvad.yaml;
-      key = "private_https_ipv4";
-      mode = "0400";
-      restartUnits = [ "${unit}.service" ];
-    };
-    ${secret} = {
-      sopsFile = ../../../secrets/netbird-mullvad.yaml;
-      key = "private_service_ipv4";
-      mode = "0400";
-      restartUnits = [ "${unit}.service" ];
-    };
+    ${routedSecret} = addressSecret "routed_https_ipv4";
+    ${httpsSecret} = addressSecret "private_https_ipv4";
+    ${secret} = addressSecret "private_service_ipv4";
   };
 
   systemd.services = lib.mkIf enabled {

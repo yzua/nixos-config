@@ -31,7 +31,7 @@ let
       cp ${reaTools.cli}/lib/rea/LICENSE "$out/lib/pi-re/upstream/LICENSE-REA"
     '';
   # Reuse the already managed pinned CLI, not an ambient PATH installation.
-  chromeDevtools = builtins.head (import ./chrome-devtools { inherit pkgs; }).home.packages;
+  chromeDevtools = import ./chrome-devtools/package.nix { inherit pkgs; };
   python = "${androidTools.python}/bin/python3";
   reaAdb = pkgs.writeShellScript "pi-re-rea-adb" ''
     exec ${python} ${resources}/lib/pi-re/rea_adb.py "$@"

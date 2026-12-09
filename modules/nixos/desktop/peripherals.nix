@@ -8,10 +8,35 @@
 }:
 
 let
-  gpuOpenRGB = import ./openrgb-gpu-experiment.nix { inherit pkgs; };
+  gpuOpenRGB = import ./openrgb-gpu-experiment.nix {
+    inherit pkgs;
+    inherit (setup.peripherals.gpu) detectorName;
+  };
   # Retain the helpers in the generation, independent of the flake source snapshot.
   gpuLighting = pkgs.writeText "gpu-lighting.py" (builtins.readFile ./gpu-lighting.py);
   ramLighting = pkgs.writeText "ram-lighting.py" (builtins.readFile ./ram-lighting.py);
+  # Sandbox and bus cleanup shared by both boot-time lighting services.
+  lightingService = runtimeDirectory: {
+    Type = "oneshot";
+    RemainAfterExit = true;
+    TimeoutStartSec = 360;
+    TimeoutStopSec = 30;
+    RuntimeDirectory = runtimeDirectory;
+    RuntimeDirectoryMode = "0700";
+    UMask = "0077";
+    NoNewPrivileges = true;
+    ProtectHome = true;
+    ProtectSystem = "strict";
+    PrivateTmp = true;
+    ProtectControlGroups = true;
+    # Also runs after failure/timeouts; never force-unload another bus user.
+    ExecStopPost = lib.escapeShellArgs [
+      "${pkgs.python3}/bin/python3"
+      "${ramLighting}"
+      "--cleanup"
+      "${pkgs.kmod}/bin/modprobe"
+    ];
+  };
 in
 {
   services.ratbagd.enable = true;
@@ -28,19 +53,7 @@ in
       "systemd-modules-load.service"
       "systemd-udevd.service"
     ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      TimeoutStartSec = 360;
-      TimeoutStopSec = 30;
-      RuntimeDirectory = "gpu-lighting";
-      RuntimeDirectoryMode = "0700";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-      PrivateTmp = true;
-      ProtectControlGroups = true;
+    serviceConfig = lightingService "gpu-lighting" // {
       ExecStart = lib.escapeShellArgs [
         "${pkgs.python3}/bin/python3"
         "${gpuLighting}"
@@ -49,12 +62,6 @@ in
         "${pkgs.bubblewrap}/bin/bwrap"
         "${pkgs.kmod}/bin/modprobe"
         "${ramLighting}"
-      ];
-      ExecStopPost = lib.escapeShellArgs [
-        "${pkgs.python3}/bin/python3"
-        "${ramLighting}"
-        "--cleanup"
-        "${pkgs.kmod}/bin/modprobe"
       ];
     };
   };
@@ -68,19 +75,7 @@ in
       "systemd-modules-load.service"
       "systemd-udevd.service"
     ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      TimeoutStartSec = 360;
-      TimeoutStopSec = 30;
-      RuntimeDirectory = "ram-lighting";
-      RuntimeDirectoryMode = "0700";
-      UMask = "0077";
-      NoNewPrivileges = true;
-      ProtectHome = true;
-      ProtectSystem = "strict";
-      PrivateTmp = true;
-      ProtectControlGroups = true;
+    serviceConfig = lightingService "ram-lighting" // {
       # ProtectKernelTunables masks /proc paths and prevents bubblewrap from
       # mounting the private /proc required to isolate raw device access.
       # No PrivateDevices/ProtectKernelModules: the parent must resolve the
@@ -91,13 +86,6 @@ in
         (toString (pkgs.writeText "ram-lighting.json" (builtins.toJSON setup.peripherals.ram)))
         (lib.getExe pkgs.openrgb)
         "${pkgs.bubblewrap}/bin/bwrap"
-        "${pkgs.kmod}/bin/modprobe"
-      ];
-      # Also runs after failure/timeouts; never force-unload another bus user.
-      ExecStopPost = lib.escapeShellArgs [
-        "${pkgs.python3}/bin/python3"
-        "${ramLighting}"
-        "--cleanup"
         "${pkgs.kmod}/bin/modprobe"
       ];
     };
