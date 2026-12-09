@@ -50,7 +50,6 @@
       ghostty.enable = true;
       gnome.enable = true;
       gtk.enable = true;
-      mangohud.enable = true;
       nixcord.enable = true;
       starship.enable = true;
       tmux.enable = true;

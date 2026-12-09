@@ -35,11 +35,10 @@ let
       entryPoints.${name} or (if pkgs.lib.hasSuffix ".ts" name then "" else "/index.ts")
     }"
   ) extensionNames;
-  instructions = ./AGENTS.md;
+  instructions = ../../../../apps/pi-base/AGENTS.md;
 in
 {
   inherit
-    bundle
     directory
     extensionNames
     commonSkills
@@ -55,5 +54,5 @@ in
   };
   # The single profile launcher (launcher.py) reads this one generated file.
   specFile = spec: pkgs.writeText "${spec.profile}-spec.json" (builtins.toJSON spec);
-  launcher = ./launcher.py;
+  launcher = ../../../../apps/pi-base/launcher.py;
 }

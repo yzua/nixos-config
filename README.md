@@ -155,7 +155,7 @@ require the managed skills CLI. Pi suites also require Node.js, Herdr, Bun,
 managed Pi, and installed web-fetch dependencies;
 `PI_BIN` and `PI_WEB_FETCH_DIR` can select alternate installations. Ordinary Pi
 suites share lazy resource checks and inherited-session isolation in
-`tests/pi_test_support.py`; direct runs use the same checks as the aggregate
+`apps/tests/pi_test_support.py`; direct runs use the same checks as the aggregate
 preflight. Live desktop focus, browser, and Android lab checks remain separate
 opt-in commands.
 `just test-preview-roots-gc` separately verifies preview retention by running GC
@@ -170,7 +170,7 @@ and desktop notifications when Claude Code or Codex waits for you.
 ## Pi profiles
 
 `pi` remains an alias for `pi-coding` (and `p` still adds project approval).
-[Pi base](home-manager/modules/ai/pi-base/README.md) owns common extensions and the
+[Pi base](apps/pi-base/README.md) owns common extensions and the
 one live login/model/global settings configuration at the existing `~/.pi/agent`.
 Web search, web/PDF fetching, interactive subagents and the Chrome DevTools CLI/skill
 are shared by all root profiles;
@@ -182,7 +182,7 @@ to its owning profile and rejects headless worker artifacts.
 Close legacy RE sessions before the first Home Manager activation. Migration privately
 archives their original auth/models/settings and merges compatible RE-only
 providers, models and logins into the shared configuration. Current Pi defaults
-and conflicting values stay unchanged. No activation is needed just to evaluate or preview. [Pi Home](home-manager/modules/ai/pi-home/README.md)
+and conflicting values stay unchanged. No activation is needed just to evaluate or preview. [Pi Home](apps/pi-home/README.md)
 adds personal assistance and on-demand Samsung TV controls; it starts no TV connection
 or background service. Device actions require an explicit request.
 

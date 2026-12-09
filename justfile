@@ -74,7 +74,7 @@ test-preview-roots-gc:
 
 # Detect local hostname/user outputs and show generations (no build or switch).
 status:
-    @./scripts/status.sh
+    @./scripts/generation.sh status
 
 # Build and compare the system, then retain its saved preview build.
 preview:
@@ -86,8 +86,8 @@ switch:
 
 # Build and compare Home Manager, then retain its saved preview build.
 home-preview:
-    @./scripts/home-preview.sh
+    @./scripts/generation.sh preview home
 
 # Activate this user's reviewed Home Manager config (never run with sudo).
 home-switch:
-    @./scripts/home-switch.sh
+    @./scripts/generation.sh switch home

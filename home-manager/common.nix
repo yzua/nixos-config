@@ -6,7 +6,7 @@
 {
   imports = [
     ./modules/ai/cli.nix
-    ./modules/ai/pi-re
+    ./modules/ai/pi-re.nix
     ./modules/ai/voice
     ./modules/desktop
     ./modules/desktop-apps/firefox.nix

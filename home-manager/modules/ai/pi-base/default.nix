@@ -44,12 +44,12 @@ in
   imports = [ ../chrome-devtools ];
   home.packages = [
     (pkgs.writeShellScriptBin "pi-base" ''
-      exec ${pkgs.python3}/bin/python3 ${./launcher.py} ${spec} "$@"
+      exec ${pkgs.python3}/bin/python3 ${../../../../apps/pi-base/launcher.py} ${spec} "$@"
     '')
   ];
   home.file = {
     ".pi/agent/AGENTS.md".source = base.instructions;
-    ".pi/agent/agents".source = ./agents;
+    ".pi/agent/agents".source = ../../../../apps/pi-base/agents;
   }
   // builtins.listToAttrs (
     map (name: {
@@ -88,7 +88,7 @@ in
     if [ -v DRY_RUN ]; then
       echo "Would initialize shared writable Pi settings and models"
     else
-      ${pkgs.python3}/bin/python3 ${./initialize.py} \
+      ${pkgs.python3}/bin/python3 ${../../../../apps/pi-base/initialize.py} \
         --agent-dir ${lib.escapeShellArg agentDir} \
         --state-dir ${lib.escapeShellArg "${config.xdg.stateHome}/pi-config"} \
         --defaults ${defaults}

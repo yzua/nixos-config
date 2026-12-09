@@ -124,12 +124,12 @@ update fixtures/hashes. Leave unrelated inputs and `flake.lock` unchanged. Check
 trusted caches and get approval before substantial local builds. Never accept a
 mismatched hash without verifying the intended artifact.
 
-`tests/fixtures/pi-re-rea/release-inventory.json` records release identities and
+`apps/tests/fixtures/pi-re-rea/release-inventory.json` records release identities and
 SHA-256 digests of complete sorted CLI/MCP name sets. Offline
-`python3 -B tests/pi-re-rea.py` checks routes, exclusions and managed boundaries.
+`python3 -B apps/tests/pi-re-rea.py` checks routes, exclusions and managed boundaries.
 Build `pi-re` and `rea-fixture`, then run installed Pi loader checks and opt-in
-`tests/pi-re-rea-integration.py` (native/JavaScript/SQLite/objdump and optional APK)
-and `tests/pi-re-rea-workflows.py` (exact MCP inventory, runtime settings, entropy,
+`apps/tests/pi-re-rea-integration.py` (native/JavaScript/SQLite/objdump and optional APK)
+and `apps/tests/pi-re-rea-workflows.py` (exact MCP inventory, runtime settings, entropy,
 saved captures, PTY and optional persistent Ghidra/browser).
 These use no real model/device. Optional branches are tested only when their
 arguments are supplied; passing fixtures do not certify arbitrary targets or

@@ -42,8 +42,8 @@ in
     ./done-check
     ./herdr.nix
     ./our-free-model.nix
-    ./pi-coding
-    ./pi-home
+    ./pi-coding.nix
+    ./pi-home.nix
     ./skills.nix
   ];
 

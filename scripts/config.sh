@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Source this from just recipes or scripts to select flake outputs.
+# Sourced by scripts/generation.sh to select flake outputs.
 # Prefer matching hostname/user outputs; explicit selectors override detection.
 
 flake_output_names() {
@@ -45,7 +45,7 @@ select_output() {
 
 select_system() {
   NIXOS_CONFIG=$(select_output nixosConfigurations NIXOS_CONFIG "${NIXOS_CONFIG:-}" "$(hostname)") || return 1
-  # Consumed by scripts and just recipes that source this file.
+  # Consumed by the script that sources this file.
   # shellcheck disable=SC2034
   system_ref=".#nixosConfigurations.\"${NIXOS_CONFIG}\""
   export NIXOS_CONFIG
@@ -53,7 +53,7 @@ select_system() {
 
 select_home() {
   HOME_CONFIG=$(select_output homeConfigurations HOME_CONFIG "${HOME_CONFIG:-}" "$(id -un)@$(hostname)") || return 1
-  # Consumed by scripts and just recipes that source this file.
+  # Consumed by the script that sources this file.
   # shellcheck disable=SC2034
   home_ref=".#homeConfigurations.\"${HOME_CONFIG}\""
   export HOME_CONFIG

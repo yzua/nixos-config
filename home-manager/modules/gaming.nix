@@ -26,6 +26,7 @@ in
   imports = [ ./writable-files.nix ];
 
   programs.mangohud.enable = true;
+  stylix.targets.mangohud.enable = true;
 
   # ACCELA updates game-specific entries, so seed writable configs rather than
   # linking them into the read-only store. Never replace an existing user config.

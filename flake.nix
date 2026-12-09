@@ -288,6 +288,7 @@
             || nixpkgs.lib.hasPrefix "android-sdk-" name;
         };
       };
+      # The toolchain reads only the SDK image facts, which both hosts share.
       androidTools = import ./packages/android-re-toolchain {
         inherit pkgs;
         inherit (setup) androidLab;
@@ -315,17 +316,26 @@
           "**/hardware-configuration.nix"
         ];
       };
+      mkSystem =
+        hostSetup: module:
+        nixpkgs.lib.nixosSystem {
+          inherit system;
+          specialArgs = {
+            setup = hostSetup;
+            inherit configRevision;
+          };
+          modules = [
+            module
+            sops-nix.nixosModules.sops
+          ];
+        };
       mkHome =
         hostSetup: module:
         home-manager.lib.homeManagerConfiguration {
           inherit pkgs;
           extraSpecialArgs = {
             setup = hostSetup;
-            androidTools = import ./packages/android-re-toolchain {
-              inherit pkgs;
-              inherit (hostSetup) androidLab;
-            };
-            inherit reaTools openDesignPackage;
+            inherit androidTools reaTools openDesignPackage;
             aiPackages = llm-agents.packages.${system};
             inherit nixcord;
           };
@@ -344,28 +354,9 @@
         ) (throw "The selected Home Manager profile does not provide ${name}") home.config.home.packages;
     in
     {
-      nixosConfigurations.${setup.hostName} = nixpkgs.lib.nixosSystem {
-        inherit system;
-        specialArgs = {
-          inherit setup;
-          inherit configRevision;
-        };
-        modules = [
-          ./hosts/PC/default.nix
-          sops-nix.nixosModules.sops
-        ];
-      };
-
-      nixosConfigurations.${laptopSetup.hostName} = nixpkgs.lib.nixosSystem {
-        inherit system;
-        specialArgs = {
-          setup = laptopSetup;
-          inherit configRevision;
-        };
-        modules = [
-          ./hosts/macbook/default.nix
-          sops-nix.nixosModules.sops
-        ];
+      nixosConfigurations = {
+        ${setup.hostName} = mkSystem setup ./hosts/PC/default.nix;
+        ${laptopSetup.hostName} = mkSystem laptopSetup ./hosts/macbook/default.nix;
       };
 
       homeConfigurations = {
@@ -396,7 +387,7 @@
         rea-fixture = pkgs.runCommandCC "pi-re-rea-fixture" { } ''
           mkdir -p "$out/bin"
           $CC -O0 -g -fno-inline -fno-pie -no-pie \
-            ${./tests/fixtures/pi-re-rea/native.c} -o "$out/bin/rea-fixture"
+            ${./apps/tests/fixtures/pi-re-rea/native.c} -o "$out/bin/rea-fixture"
         '';
         android-re-sdk = androidTools.sdk;
         android-re-agent-device = androidTools.agentDevice;

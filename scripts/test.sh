@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# Suites needing a prior build, a live session/device/namespace, or an argument.
-# They are deliberately manual; every other tests/*.py must run below.
+# Config and desktop suites live in tests/; Pi application suites in apps/tests/.
+# Suites needing a prior build, a live session/device/namespace, or an argument
+# are deliberately manual; every other *.py in those two folders must run below.
 # easyeffects/peripherals read built home/system generations (run after previews);
 # open-design takes a package path; netbird-mullvad-routing needs a network
 # namespace; pi-herdr-{focus,live,re} need a live session; pi-re-{loader,rea-*}
@@ -23,34 +24,40 @@ for tool in python3 just bun node nix git tmux herdr niri skills; do
     exit 1
   fi
 done
-python3 -B tests/pi_test_support.py
+python3 -B apps/tests/pi_test_support.py
 
 ran=()
 bash tests/workflow.sh
-node --test tests/pi-subagents-unit.test.mjs
-node --test tests/pi-subagents-recall.test.mjs
-bun test tests/pi-network-diagnostics.test.ts
-for suite in \
-  audio-startup lighting-startup typing-booster room-camera hand-motion netbird-mullvad steam-mouse-grab herdr-backup voice-action skills skill-audit pi-config pi-profiles pi-home-tv pi-test-support pi-subagents pi-extensions pi-web-search pi-herdr \
-  pi-codex-cache pi-upstream-retry pi-our-free-model pi-resume-dispatch agent-done-check pi-herdr-reporting \
-  pi-re-private-fs pi-re-process pi-re-config pi-re-rea pi-re-android pi-re-runtime pi-re-traffic pi-re-subagent pi-re-research pi-re-browser pi-re-lab; do
-  printf '\n== %s ==\n' "$suite"
-  python3 -B "tests/$suite.py"
-  ran+=("$suite")
-done
+node --test apps/tests/pi-subagents-unit.test.mjs
+node --test apps/tests/pi-subagents-recall.test.mjs
+bun test apps/tests/pi-network-diagnostics.test.ts
+run_suites() {
+  local dir="$1" suite
+  shift
+  for suite in "$@"; do
+    printf '\n== %s ==\n' "$suite"
+    python3 -B "$dir/$suite.py"
+    ran+=("$suite")
+  done
+}
+
+run_suites tests \
+  audio-startup lighting-startup typing-booster room-camera hand-motion netbird-mullvad \
+  steam-mouse-grab herdr-backup voice-action skills skill-audit agent-done-check
+run_suites apps/tests \
+  pi-config pi-profiles pi-home-tv pi-test-support pi-subagents pi-extensions pi-web-search \
+  pi-herdr pi-codex-cache pi-upstream-retry pi-our-free-model pi-resume-dispatch pi-herdr-reporting \
+  pi-re-private-fs pi-re-process pi-re-config pi-re-rea pi-re-android pi-re-runtime pi-re-traffic \
+  pi-re-subagent pi-re-research pi-re-browser pi-re-lab
 
 # Configuration suites evaluate every flake output by name, independent of this host.
-for suite in \
+run_suites tests \
   writable-files git-hooks network-contracts bluetooth home-activation niri-config xdg-open \
-  tmux-config laptop-profile remote-desktop; do
-  printf '\n== %s ==\n' "$suite"
-  python3 -B "tests/$suite.py"
-  ran+=("$suite")
-done
+  tmux-config laptop-profile remote-desktop
 
 # A new suite must be added to a list above, so "manual" never means "forgotten".
 unlisted=()
-for file in tests/*.py; do
+for file in tests/*.py apps/tests/*.py; do
   suite="$(basename "$file" .py)"
   if [[ " ${ran[*]} ${manual_suites[*]} ${helpers[*]} " != *" $suite "* ]]; then
     unlisted+=("$suite")

@@ -74,9 +74,4 @@ in
     node
     ;
   jdk = pkgs.jdk21;
-  packages = [
-    cli
-    ghidra
-    pkgs.jdk21
-  ];
 }
