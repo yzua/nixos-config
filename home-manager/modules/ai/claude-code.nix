@@ -22,7 +22,10 @@ let
   '';
   settings = pkgs.writeText "claude-initial-settings.json" (
     builtins.toJSON {
-      attribution.commit = "";
+      attribution = {
+        commit = "";
+        pr = "";
+      };
       showClearContextOnPlanAccept = true;
       statusLine = {
         type = "command";

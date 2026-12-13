@@ -42,8 +42,8 @@ select a conversation from Claude's local history. See [Herdr session restore][r
   existing symlinked skill directories in `~/.claude/skills`; there is no second
   skill bundle to maintain. See [skill locations][skills].
 - Home Manager seeds `~/.claude/settings.json` only if absent, with the status
-  line, the clear-context option at plan approval, and an empty commit
-  attribution (`attribution.commit`). Changes from `/config` remain writable and
+  line, the clear-context option at plan approval, and empty commit and PR
+  attribution (`attribution.commit`, `attribution.pr`). Changes from `/config` remain writable and
   survive activation. The managed status line
   shows the model, context usage, and 5-hour and 7-day usage when reported by
   Claude. It formats Claude's local JSON input without calling an API. If you
