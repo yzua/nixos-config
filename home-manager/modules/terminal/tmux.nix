@@ -43,6 +43,14 @@ let
     '';
 in
 {
+  # Cap the tmux server's scope (Herdr and its agents) so a runaway evaluation is
+  # OOM-killed inside it instead of starving the desktop. Only a hard ceiling:
+  # no MemoryHigh, so agents are never throttled below it.
+  xdg.configFile."systemd/user/tmux-spawn-.scope.d/memory.conf".text = ''
+    [Scope]
+    MemoryMax=85%
+  '';
+
   # Keep the familiar prefix and split keys; new panes inherit the current CWD.
   programs.tmux = {
     enable = true;
