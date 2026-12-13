@@ -14,6 +14,7 @@
     antigravity-cli
     chatgpt
     ctx
+    t3code # `t3` CLI: background server and phone pairing
     t3code-desktop
     zcode
   ];

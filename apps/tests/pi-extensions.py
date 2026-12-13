@@ -393,6 +393,120 @@ export default function (pi) {
                 self.assertFalse(result["isError"], result)
                 self.assertEqual(result["result"]["details"]["status"], "unavailable")
 
+    def run_question_over_rpc(self, arguments, answers):
+        """Answer each dialog request in order, as an RPC host such as T3 Code would."""
+        fixture = self.root / "case.json"
+        fixture.write_text(json.dumps({"tool": "ask_user_question", "arguments": arguments}))
+        process = subprocess.Popen(
+            self.command(EXTENSIONS / "ask-user-question.ts", "rpc"),
+            cwd=self.root,
+            env=dict(self.env, PI_EXTENSION_CASE=str(fixture)),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        )
+        events = queue.Queue()
+
+        def read_events():
+            for line in process.stdout:
+                events.put(json.loads(line))
+
+        reader = threading.Thread(target=read_events, daemon=True)
+        reader.start()
+
+        def send(value):
+            process.stdin.write(json.dumps(value) + "\n")
+            process.stdin.flush()
+
+        requests = []
+        pending = list(answers)
+        try:
+            send({"type": "prompt", "message": "Run the tool fixture"})
+            deadline = time.monotonic() + 15
+            output = None
+            while True:
+                event = events.get(timeout=max(0.001, deadline - time.monotonic()))
+                if event["type"] == "extension_ui_request" and event["method"] in {
+                    "select",
+                    "input",
+                    "editor",
+                }:
+                    requests.append(event)
+                    self.assertTrue(pending, f"unexpected dialog: {event}")
+                    answer = pending.pop(0)
+                    reply = answer(event) if callable(answer) else answer
+                    send({"type": "extension_ui_response", "id": event["id"], **reply})
+                elif event["type"] == "tool_execution_end":
+                    output = event
+                elif event["type"] == "agent_settled":
+                    break
+            self.assertEqual(pending, [])
+            self.assertIsNotNone(output)
+            self.assertFalse(output["isError"], output)
+            return output["result"], requests
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            reader.join(timeout=1)
+            process.stdout.close()
+            process.stderr.close()
+
+    def test_question_choices_use_dialogs_over_rpc(self):
+        options = [{"label": "Alpha"}, {"label": "Beta", "description": "Second"}]
+
+        def pick(prefix):
+            return lambda event: {
+                "value": next(o for o in event["options"] if o.startswith(prefix))
+            }
+
+        with self.subTest("single option"):
+            result, requests = self.run_question_over_rpc(
+                {"question": "Pick", "options": options}, [pick("2. Beta")]
+            )
+            self.assertEqual(requests[0]["options"], ["1. Alpha", "2. Beta — Second", "Other"])
+            self.assertEqual(result["details"]["status"], "answered")
+            self.assertEqual(result["details"]["answers"][0]["value"], "Beta")
+
+        with self.subTest("single other, after a cancelled custom answer"):
+            result, _ = self.run_question_over_rpc(
+                {"question": "Pick", "options": options},
+                [pick("Other"), {"cancelled": True}, pick("Other"), {"value": " Gamma "}],
+            )
+            self.assertEqual(
+                result["details"]["answers"],
+                [{"type": "other", "label": "Gamma", "value": "Gamma"}],
+            )
+
+        with self.subTest("multi select"):
+            result, requests = self.run_question_over_rpc(
+                {"question": "Pick", "options": options, "multiSelect": True},
+                [
+                    pick("Submit"),
+                    pick("[ ] 2."),
+                    pick("[ ] Other"),
+                    {"value": "Gamma"},
+                    pick("[ ] 1."),
+                    pick("Submit"),
+                ],
+            )
+            self.assertIn("[x] Other — Gamma", requests[-1]["options"])
+            self.assertEqual(
+                [(a["type"], a["value"]) for a in result["details"]["answers"]],
+                [("option", "Alpha"), ("option", "Beta"), ("other", "Gamma")],
+            )
+
+        with self.subTest("cancel"):
+            result, _ = self.run_question_over_rpc(
+                {"question": "Pick", "options": options, "multiSelect": True}, [{"cancelled": True}]
+            )
+            self.assertEqual(result["details"]["status"], "cancelled")
+
     def test_question_balances_waiting_events_on_answer_and_cancel(self):
         for cancel in [False, True]:
             with self.subTest(cancel=cancel):

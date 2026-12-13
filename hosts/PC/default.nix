@@ -34,6 +34,8 @@
   boot.loader.systemd-boot.configurationLimit = 10;
   services.fwupd.enable = true;
   services.printing.enable = true;
+  # Keep user services (the T3 Code server) running without a login, for phone access.
+  users.users.${setup.username}.linger = true;
 
   system.stateVersion = setup.stateVersion.system;
 }

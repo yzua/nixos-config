@@ -568,6 +568,103 @@ async function askMultiChoice(
   );
 }
 
+// Hosts without Pi's terminal (T3 Code and other RPC clients) render only the
+// standard select/input dialogs; ctx.ui.custom() returns undefined there.
+function dialogTitle(question: string, context: string | undefined): string {
+  return context ? `${question}\n\n${context}` : question;
+}
+
+function optionLine(option: AskOption, index: number): string {
+  return option.description
+    ? `${index}. ${option.label} — ${option.description}`
+    : `${index}. ${option.label}`;
+}
+
+async function askOtherDialog(ctx: any, question: string): Promise<OtherAnswer | null> {
+  const value = (await ctx.ui.input(question, "Your answer"))?.trim();
+  return value ? { type: "other", label: value, value } : null;
+}
+
+async function askSingleChoiceDialog(
+  ctx: any,
+  question: string,
+  context: string | undefined,
+  options: AskOption[],
+): Promise<AskAnswer | null> {
+  const lines = options.map((option, index) => optionLine(option, index + 1));
+  const otherLabel = getOtherLabel(options);
+  while (true) {
+    const choice: string | undefined = await ctx.ui.select(dialogTitle(question, context), [
+      ...lines,
+      otherLabel,
+    ]);
+    if (choice === undefined) return null;
+    const index = lines.indexOf(choice);
+    if (index >= 0) {
+      const option = options[index];
+      return { type: "option", label: option.label, value: option.value, index: index + 1 };
+    }
+    // An empty or cancelled custom answer returns to the choices, as Esc does in the TUI.
+    const other = await askOtherDialog(ctx, question);
+    if (other) return other;
+  }
+}
+
+async function askMultiChoiceDialog(
+  ctx: any,
+  question: string,
+  context: string | undefined,
+  options: AskOption[],
+): Promise<AskAnswer[] | null> {
+  const otherLabel = getOtherLabel(options);
+  const selected = new Map<string, AskAnswer>();
+  while (true) {
+    const items = options.map(
+      (option, index) =>
+        `${selected.has(`option:${index}`) ? "[x]" : "[ ]"} ${optionLine(option, index + 1)}`,
+    );
+    const other = selected.get("other");
+    const otherItem = other ? `[x] ${otherLabel} — ${other.label}` : `[ ] ${otherLabel}`;
+    const submitItem =
+      selected.size > 0
+        ? `Submit (${selected.size} selected)`
+        : "Submit (select at least one answer first)";
+    const choice: string | undefined = await ctx.ui.select(dialogTitle(question, context), [
+      ...items,
+      otherItem,
+      submitItem,
+    ]);
+    if (choice === undefined) return null;
+    if (choice === submitItem) {
+      if (selected.size > 0) return sortAnswers(Array.from(selected.values()));
+      continue;
+    }
+    if (choice === otherItem) {
+      if (other) {
+        selected.delete("other");
+      } else {
+        const answer = await askOtherDialog(ctx, question);
+        if (answer) selected.set("other", answer);
+      }
+      continue;
+    }
+    const index = items.indexOf(choice);
+    if (index < 0) continue;
+    const id = `option:${index}`;
+    if (selected.has(id)) {
+      selected.delete(id);
+    } else {
+      const option = options[index];
+      selected.set(id, {
+        type: "option",
+        label: option.label,
+        value: option.value,
+        index: index + 1,
+      });
+    }
+  }
+}
+
 // Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
 // a time, so ALL pop-up-style tools (ask_user_question, quiz, ...) must
 // serialize against each other, not just against themselves. We stash one
@@ -635,13 +732,17 @@ export default function askUserQuestion(pi: ExtensionAPI) {
         );
       }
 
+      // The custom pickers need Pi's own terminal; RPC hosts such as T3 Code get dialogs.
+      const terminal = ctx.mode === "tui";
+      const singleChoice = terminal ? askSingleChoice : askSingleChoiceDialog;
+      const multiChoice = terminal ? askMultiChoice : askMultiChoiceDialog;
+
       return withUILock(async () => {
         // Herdr listens on Pi's event bus; emitting is harmless without its integration.
         pi.events.emit("herdr:blocked", { active: true, label: params.question });
         try {
           if (mode === "text") {
-            const editorTitle = context ? `${params.question}\n\n${context}` : params.question;
-            const answer = await ctx.ui.editor(editorTitle);
+            const answer = await ctx.ui.editor(dialogTitle(params.question, context));
             if (answer === undefined) {
               return cancelledResult(params.question, mode, context);
             }
@@ -651,14 +752,14 @@ export default function askUserQuestion(pi: ExtensionAPI) {
           }
 
           if (mode === "single-select") {
-            const answer = await askSingleChoice(ctx, params.question, context, options);
+            const answer = await singleChoice(ctx, params.question, context, options);
             if (!answer) {
               return cancelledResult(params.question, mode, context);
             }
             return buildResult(params.question, context, mode, [answer]);
           }
 
-          const answers = await askMultiChoice(ctx, params.question, context, options);
+          const answers = await multiChoice(ctx, params.question, context, options);
           if (!answers) {
             return cancelledResult(params.question, mode, context);
           }

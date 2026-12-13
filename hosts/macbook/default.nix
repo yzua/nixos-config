@@ -37,8 +37,6 @@
   services.xserver.videoDrivers = setup.graphics.videoDrivers;
   services.fstrim.enable = true;
 
-  # Let the account enroll/control its own mesh client without shared node state.
-  services.tailscale.extraSetFlags = [ "--operator=${setup.username}" ];
   services.libinput.enable = true;
   services.mbpfan.enable = true;
   services.upower.enable = true;

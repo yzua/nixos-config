@@ -1,5 +1,7 @@
 # Personal Tailscale client that preserves existing VPN routes and DNS.
 
+{ setup, ... }:
+
 {
   services.tailscale = {
     enable = true;
@@ -10,6 +12,8 @@
       "--exit-node="
       "--netfilter-mode=off"
       "--ssh=false"
+      # Let the account enroll the client and publish HTTPS (Tailscale Serve) without sudo.
+      "--operator=${setup.username}"
     ];
   };
 }
