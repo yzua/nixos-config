@@ -22,6 +22,7 @@
     ../../modules/nixos/networking/netbird-mullvad-private.nix
     ../../modules/nixos/networking/resolved-private-domains.nix
     ../../modules/nixos/networking/tailscale.nix
+    ../../modules/nixos/networking/tailscale-mullvad-bypass.nix
     ../../modules/nixos/numtide-cache.nix
     ../../modules/nixos/yubikey.nix
     ../../modules/nixos/networking/tor.nix
