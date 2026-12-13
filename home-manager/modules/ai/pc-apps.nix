@@ -5,6 +5,7 @@
 {
   imports = [
     ./herdr-backup.nix
+    ./worktree-janitor.nix
     ./open-design.nix
   ];
 

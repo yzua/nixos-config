@@ -43,7 +43,7 @@ run_suites() {
 
 run_suites tests \
   audio-startup lighting-startup typing-booster room-camera hand-motion netbird-mullvad \
-  steam-mouse-grab herdr-backup voice-action skills skill-audit agent-done-check
+  steam-mouse-grab herdr-backup worktree-janitor voice-action skills skill-audit agent-done-check
 run_suites apps/tests \
   pi-config pi-profiles pi-home-tv pi-test-support pi-subagents pi-extensions pi-web-search \
   pi-herdr pi-codex-cache pi-upstream-retry pi-our-free-model pi-resume-dispatch pi-herdr-reporting \
