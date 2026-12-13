@@ -20,5 +20,7 @@
       nvidia.NVreg_EnableGpuFirmware = 0;
     };
     modesetting.enable = true;
+    # Save video memory across sleep; without it every resume crashed all GPU clients.
+    powerManagement.enable = true;
   };
 }
