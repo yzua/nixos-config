@@ -1,4 +1,5 @@
-# Daily removal of agent Git worktrees that hold nothing worth keeping.
+# Daily removal of agent Git worktrees that hold nothing worth keeping, and of
+# local branches whose work is already merged.
 {
   aiPackages,
   config,
@@ -15,6 +16,7 @@ let
       --scan /tmp \
       --herdr ${lib.getExe aiPackages.herdr} \
       --min-idle-days 7 \
+      --delete-merged-branches \
       "$@"
   '';
 in

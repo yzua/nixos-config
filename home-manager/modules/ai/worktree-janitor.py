@@ -5,8 +5,13 @@ A worktree is removed only when every check passes: not locked, no rebase or
 merge in progress, no changed or untracked files (tracked files deleted by
 /tmp aging count as nothing to keep), no ignored files beyond regenerable build
 output, its HEAD reachable from a remote ref or kept on its branch, no process
-or Herdr pane inside it, and idle for --min-idle-days. Branches are never
-deleted; only the working directory goes.
+or Herdr pane inside it, and idle for --min-idle-days. Removing a worktree
+never deletes its branch.
+
+With --delete-merged-branches, a local branch is deleted only when its work is
+already in the remote default branch (merged, squash-merged or rebased), it is
+not checked out anywhere, and it has been idle for --min-idle-days. Each
+deletion prints the old commit, so `git branch NAME COMMIT` restores it.
 """
 
 import argparse
@@ -151,6 +156,82 @@ def repos_owning(pattern_root, pattern):
     return repos
 
 
+def default_branch(repo):
+    """The remote default branch ref, or None when the repo has no usable remote."""
+    for ref in (
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+    ):
+        if git("rev-parse", "--verify", "-q", ref, cwd=repo).returncode == 0:
+            return ref
+    return None
+
+
+def last_update(repo, ref, committed):
+    """Latest of the tip's commit time and the branch's last reflog entry."""
+    reflog = git("reflog", "show", "--date=unix", "--format=%gd", "-1", ref, cwd=repo).stdout
+    stamp = reflog.strip().rpartition("@{")[2].rstrip("}")
+    return max(committed, int(stamp) if stamp.isdigit() else 0)
+
+
+def is_merged(repo, base, tip, base_tree):
+    if git("merge-base", "--is-ancestor", tip, base, cwd=repo).returncode == 0:
+        return True
+    # Squash merge: merging the branch into the base changes nothing.
+    merged = git("merge-tree", "--write-tree", base, tip, cwd=repo)
+    if merged.returncode == 0 and merged.stdout.split("\n", 1)[0] == base_tree:
+        return True
+    # Rebase merge: every commit has an equivalent patch in the base.
+    cherry = git("cherry", base, tip, cwd=repo)
+    lines = cherry.stdout.splitlines()
+    return (
+        cherry.returncode == 0 and bool(lines) and not any(line.startswith("+") for line in lines)
+    )
+
+
+def merged_branches(repo, min_idle_days, now):
+    """(name, commit) of idle local branches whose work is already in the default branch."""
+    base = default_branch(repo)
+    if not base:
+        return []
+    base_name = git("rev-parse", "--abbrev-ref", base, cwd=repo).stdout.strip().partition("/")[2]
+    base_tree = git("rev-parse", f"{base}^{{tree}}", cwd=repo).stdout.strip()
+    refs = git(
+        "for-each-ref",
+        "--format=%(refname:short)%00%(objectname)%00%(worktreepath)%00%(committerdate:unix)",
+        "refs/heads",
+        cwd=repo,
+    ).stdout
+    found = []
+    for line in refs.splitlines():
+        name, tip, worktree, committed = line.split("\0")
+        if name in (base_name, "main", "master") or worktree:
+            continue
+        idle = (now - last_update(repo, f"refs/heads/{name}", int(committed or 0))) / 86400
+        if idle >= min_idle_days and is_merged(repo, base, tip, base_tree):
+            found.append((name, tip))
+    return found
+
+
+def delete_merged_branches(repo, min_idle_days, now, dry_run):
+    deleted = failed = 0
+    for name, tip in merged_branches(repo, min_idle_days, now):
+        if dry_run:
+            print(f"would delete branch {name} in {repo} (was {tip})")
+            deleted += 1
+            continue
+        # Deletes only if the branch still points at the checked commit.
+        result = git("update-ref", "-d", f"refs/heads/{name}", tip, cwd=repo)
+        if result.returncode == 0:
+            print(f"deleted branch {name} in {repo} (was {tip})")
+            deleted += 1
+        else:
+            print(f"failed branch {name} in {repo}: {result.stderr.strip()}", file=sys.stderr)
+            failed += 1
+    return deleted, failed
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -167,6 +248,11 @@ def main(argv=None):
     )
     parser.add_argument("--min-idle-days", type=float, default=7)
     parser.add_argument("--herdr", help="herdr binary, to skip worktrees open in a pane")
+    parser.add_argument(
+        "--delete-merged-branches",
+        action="store_true",
+        help="also delete idle local branches already in the remote default branch",
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
@@ -206,6 +292,13 @@ def main(argv=None):
     print(
         f"{'would remove' if args.dry_run else 'removed'} {removed}, kept {kept}, failed {failed}"
     )
+    if args.delete_merged_branches:
+        branches = 0
+        for repo in sorted(repos):
+            done, bad = delete_merged_branches(repo, args.min_idle_days, now, args.dry_run)
+            branches += done
+            failed += bad
+        print(f"{'would delete' if args.dry_run else 'deleted'} {branches} merged branches")
     return 1 if failed else 0
 
 

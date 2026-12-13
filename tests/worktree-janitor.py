@@ -125,6 +125,57 @@ class Janitor(unittest.TestCase):
         self.assertTrue(path.exists())
         self.assertIn(f"would remove {path}", out.getvalue())
 
+    def branch(self, name, files):
+        run("git", "switch", "-q", "-c", name, "main", cwd=self.repo)
+        for file in files:
+            self.commit(self.repo, file)
+        run("git", "switch", "-q", "main", cwd=self.repo)
+
+    def test_deletes_only_idle_branches_already_merged(self):
+        self.branch("fast-forward", ["ff.txt"])
+        self.branch("squashed", ["s1.txt", "s2.txt"])
+        self.branch("rebased", ["r.txt"])
+        self.branch("unmerged", ["u.txt"])
+        self.branch("checked-out", ["c.txt"])
+        run("git", "merge", "-q", "--ff-only", "fast-forward", cwd=self.repo)
+        self.commit(self.repo, "main-only.txt")
+        run("git", "merge", "-q", "--squash", "squashed", cwd=self.repo)
+        run("git", "commit", "-qm", "squash", cwd=self.repo)
+        run("git", "cherry-pick", "rebased", cwd=self.repo)
+        run("git", "merge", "-q", "--no-ff", "-m", "merge", "checked-out", cwd=self.repo)
+        run("git", "push", "-q", "origin", "main", cwd=self.repo)
+        run("git", "worktree", "add", "-q", str(self.trees / "c"), "checked-out", cwd=self.repo)
+        tips = {b: run("git", "rev-parse", b, cwd=self.repo) for b in ("squashed", "unmerged")}
+
+        later = time.time() + 30 * 86400
+        self.assertEqual(janitor.merged_branches(self.repo, 7, time.time()), [])
+        self.assertEqual(
+            sorted(n for n, _ in janitor.merged_branches(self.repo, 7, later)),
+            ["fast-forward", "rebased", "squashed"],
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            janitor.delete_merged_branches(self.repo, 7, later, dry_run=False)
+        branches = run("git", "branch", "--format=%(refname:short)", cwd=self.repo).split()
+        self.assertEqual(sorted(branches), ["checked-out", "main", "unmerged"])
+        self.assertIn(f"(was {tips['squashed']})", out.getvalue())
+        self.assertEqual(run("git", "rev-parse", "unmerged", cwd=self.repo), tips["unmerged"])
+
+    def test_branch_moved_since_check_is_kept(self):
+        self.branch("moved", ["m.txt"])
+        run("git", "merge", "-q", "--ff-only", "moved", cwd=self.repo)
+        run("git", "push", "-q", "origin", "main", cwd=self.repo)
+        later = time.time() + 30 * 86400
+        [(name, tip)] = janitor.merged_branches(self.repo, 7, later)
+        run("git", "switch", "-q", "moved", cwd=self.repo)
+        self.commit(self.repo, "new.txt")
+        run("git", "switch", "-q", "main", cwd=self.repo)
+        original = janitor.merged_branches
+        janitor.merged_branches = lambda *_: [(name, tip)]
+        self.addCleanup(setattr, janitor, "merged_branches", original)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(janitor.delete_merged_branches(self.repo, 7, later, False), (0, 1))
+        self.assertIn("moved", run("git", "branch", cwd=self.repo))
+
     def test_discovers_repos_from_worktree_root_and_scan(self):
         nested = self.root / "wt" / "repo" / "task"
         nested.parent.mkdir(parents=True)
