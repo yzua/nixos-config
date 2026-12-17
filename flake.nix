@@ -170,7 +170,7 @@
         # Search backend is independent of Pi's selected chat model/provider.
         pi.webSearch = {
           provider = "codex-lb";
-          model = "gpt-6.1-sol";
+          model = "gpt-6.2-sol";
         };
         # Personal profile device facts; pairing credentials stay in private runtime state.
         pi.home.samsung = {
