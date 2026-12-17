@@ -28,6 +28,33 @@ Claude's writable settings. Check it with `herdr integration status` and look
 for `claude: current`. If a pane comes back as a shell, `claude -r` lets you
 select a conversation from Claude's local history. See [Herdr session restore][restore].
 
+## GLM profile (`claude-glm`)
+
+`claude-glm` starts Claude Code on the Z.ai GLM Coding Plan
+(`claude-code-glm.nix`). It sets `CLAUDE_CONFIG_DIR=~/.claude-glm`, so its
+settings, login state, history and plugins stay apart from `~/.claude`; plain
+`claude` is unchanged. It shares the same `CLAUDE.md`, the installer-owned
+skills (a link to `~/.claude/skills`), the status line, and the done-check and
+notification hooks, seeded once into `~/.claude-glm/settings.json`.
+
+- Key: read at launch from Pi's `~/.pi/agent/auth.json` (`.zai.key`), so one
+  key serves both and nothing enters Git or the Nix store. Replace it there.
+- Models: the plan serves only GLM-5.4, GLM-5.3 and GLM-5.3-Flash
+  ([FAQ, error 1113][zai-faq]). `opus` and `sonnet` map to `glm-5.4`, `haiku`
+  (background tasks) to `glm-5.3-flash`; sessions start on `opus`. Pick
+  `glm-5.3` with `/model glm-5.3`.
+- Context: 1M (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`, auto-compact at 1M) instead of
+  Z.ai's `[1m]` model suffix, which Claude Code documents stripping only for
+  cloud providers. Lower `/autocompact` to spend fewer credits per turn.
+- Not available: Herdr restore (Herdr resumes with plain `claude`), Anthropic's
+  server-side web search, Remote Control, and the 5h/7d status-line usage.
+  Z.ai's own web-search and reader MCP servers are not configured. If requests
+  fail with `Extra inputs are not permitted`, launch with
+  `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`.
+- Anthropic does not support non-Claude models behind a gateway
+  ([LLM gateway][gateway]), and Z.ai limits the plan to its supported tools,
+  which include Claude Code ([Claude Code setup][zai-claude]).
+
 ## What Nix owns
 
 - Both Home Manager profiles use the existing [`llm-agents.nix` package][package].
@@ -80,3 +107,6 @@ without a `notify` line, sets Codex's `notify` program to `agent-notify codex`.
 [skills]: https://code.claude.com/docs/en/skills#choose-where-skills-load
 [settings]: https://code.claude.com/docs/en/settings#settings-precedence
 [statusline]: https://code.claude.com/docs/en/statusline#available-data
+[zai-faq]: https://docs.z.ai/devpack/faq
+[zai-claude]: https://docs.z.ai/devpack/tool/claude
+[gateway]: https://code.claude.com/docs/en/llm-gateway

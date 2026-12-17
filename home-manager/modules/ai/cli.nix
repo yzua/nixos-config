@@ -39,6 +39,7 @@ in
   imports = [
     ./agent-reach.nix
     ./claude-code.nix
+    ./claude-code-glm.nix
     ./done-check
     ./herdr.nix
     ./our-free-model.nix

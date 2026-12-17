@@ -121,6 +121,73 @@ in {
                     self.assertTrue((settings.parent / "hooks/herdr-agent-state.sh").is_file())
 
 
+class ClaudeGlm(unittest.TestCase):
+    def test_launcher_uses_its_own_profile_and_reads_the_pi_key(self):
+        with tempfile.TemporaryDirectory(prefix="claude-glm-test-") as directory:
+            root = Path(directory)
+            module = evaluate(
+                """
+  packages = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+  lib = packages.lib;
+  pkgs = packages // {
+    writeText = builtins.toFile;
+    writeShellScriptBin = name: text: { inherit name text; };
+  };
+  aiPackages.claude-code = builtins.getEnv "CONFIG_TEST_CLAUDE";
+  config = {
+    home.homeDirectory = builtins.getEnv "CONFIG_TEST_HOME";
+    home.profileDirectory = "/fixture-profile";
+    lib.file.mkOutOfStoreSymlink = path: path;
+  };
+  glm = import (root + "/home-manager/modules/ai/claude-code-glm.nix") {
+    inherit pkgs lib aiPackages config;
+  };
+in {
+  launcher = builtins.head glm.home.packages;
+  seed = glm.home.writableFiles.claude-glm-settings;
+  skills = glm.home.file.".claude-glm/skills".source;
+}
+""",
+                {"CONFIG_TEST_HOME": str(root), "CONFIG_TEST_CLAUDE": str(root / "claude")},
+            )
+            self.assertEqual(module["launcher"]["name"], "claude-glm")
+            self.assertEqual(module["skills"], f"{root}/.claude/skills")
+            self.assertEqual(module["seed"]["target"], f"{root}/.claude-glm/settings.json")
+            self.assertEqual(module["seed"]["policy"], "seed-once")
+            seed = json.loads(Path(module["seed"]["source"]).read_text())
+            self.assertEqual(seed["model"], "opus")
+            self.assertNotIn("SessionStart", seed["hooks"])
+
+            stub = root / "claude/bin/claude"
+            stub.parent.mkdir(parents=True)
+            stub.write_text('#!/bin/sh\nenv > "$OUT"\necho "args:$*" >> "$OUT"\n')
+            stub.chmod(0o755)
+            script = root / "claude-glm"
+            script.write_text(module["launcher"]["text"])
+            out = root / "env"
+            base = {"PATH": os.environ["PATH"], "OUT": str(out), "ANTHROPIC_API_KEY": "leak"}
+
+            missing = subprocess.run(
+                ["bash", str(script)], env=base, capture_output=True, text=True
+            )
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("no Z.ai key", missing.stderr)
+
+            auth = root / ".pi/agent/auth.json"
+            auth.parent.mkdir(parents=True)
+            auth.write_text(json.dumps({"zai": {"type": "api_key", "key": "fixture-key"}}))
+            subprocess.run(["bash", str(script), "-c"], env=base, check=True, timeout=10)
+            env = dict(line.split("=", 1) for line in out.read_text().splitlines() if "=" in line)
+            self.assertEqual(env["CLAUDE_CONFIG_DIR"], f"{root}/.claude-glm")
+            self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://api.z.ai/api/anthropic")
+            self.assertEqual(env["ANTHROPIC_AUTH_TOKEN"], "fixture-key")
+            self.assertEqual(env["ANTHROPIC_DEFAULT_OPUS_MODEL"], "glm-5.4")
+            self.assertEqual(env["ANTHROPIC_DEFAULT_SONNET_MODEL"], "glm-5.4")
+            self.assertEqual(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "glm-5.3-flash")
+            self.assertNotIn("ANTHROPIC_API_KEY", env)
+            self.assertIn("args:-c", out.read_text())
+
+
 class PiInitialization(unittest.TestCase):
     def test_generated_policy_and_activation_preserve_once_only_settings(self):
         with tempfile.TemporaryDirectory(prefix="pi-policy-test-") as directory:
